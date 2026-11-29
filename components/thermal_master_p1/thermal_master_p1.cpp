@@ -53,10 +53,12 @@ static constexpr int RANGE_SETTLE_TRIES = 30;
 // The first frame comes about 1.5 s after the last start command; then one
 // every 40 ms, with short gaps while the shutter is closed.
 static constexpr uint32_t FIRST_FRAME_TIMEOUT_MS = 5000;
-// A shutter cycle pauses the camera's frames for several seconds (a shutter
-// cycle sent right after each start was followed by a pause of over 3 s every
-// time); only a longer silence is taken as the stream having stopped.
-static constexpr uint32_t FRAME_TIMEOUT_MS = 10000;
+// Once frames have come, a silence is never taken as the stream having
+// stopped: the vendor app has no frame-timeout recovery for the P1 (it keeps
+// its transfers queued and waits), and restarting the camera after 10 s of
+// silence interrupted it again and again while its readings drifted. A pause
+// is shown (streaming off, status) and logged when the frames go on.
+static constexpr uint32_t PAUSE_STATUS_MS = 2000;
 static constexpr uint32_t PAUSE_LOG_MS = 1000;  // pauses at least this long are logged
 // restart_usb(): how long the port stays off at least, how often the power-on
 // is retried, how long the bus must be empty first, and when to give up.
@@ -1114,17 +1116,16 @@ void ThermalMasterP1::loop() {
         this->fail_("No frames from the camera after starting it");
         break;
       }
-      if (had && since > FRAME_TIMEOUT_MS) {
-        this->fail_("The camera stopped sending frames");
-        break;
-      }
       const uint32_t pause = this->last_pause_ms_.exchange(0);
       if (pause != 0)
         ESP_LOGI(TAG, "The camera's frames paused for %.1f s, then went on", pause / 1000.0f);
       if (had) {
         this->failures_ = 0;
         this->publish_streaming_(since < 1000);
-        this->set_status_(this->unreadable_now_ ? "Frames carry no temperatures" : "Streaming");
+        if (since >= PAUSE_STATUS_MS)
+          this->set_status_("Frames paused by the camera; waiting");
+        else
+          this->set_status_(this->unreadable_now_ ? "Frames carry no temperatures" : "Streaming");
       }
       break;
     }

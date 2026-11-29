@@ -818,7 +818,7 @@ calibrate) are written to the camera terminal's Zoom (Absolute) control. The
 camera cannot report its mode, so after every stream start the component
 sends the configured mode, range and palette, and passes frames on only
 once the camera has accepted the mode. After a mode or range change it skips
-5 frames. If no complete frame arrives for 10 s, it restarts the stream (a shutter cycle pauses the frames for several seconds; each pause of 1 s or more is logged).
+5 frames. Once frames have come it never restarts the stream for a silence, as the vendor app does not: the camera pauses its frames itself (a shutter cycle pauses them for several seconds), the status shows the pause after 2 s, and each pause of 1 s or more is logged when the frames go on.
 
 The camera never does a shutter calibration on its own. Its raw values drift
 as its detector warms, about 4 °C of reading per °C of detector (a cold
