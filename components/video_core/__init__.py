@@ -53,12 +53,16 @@ PALETTE_KEYS = ["white_hot", "black_hot", "ironbow", "lava", "rainbow", "iron_gr
 PALETTE_LABELS = ["White hot", "Black hot", "Ironbow", "Lava", "Rainbow", "Iron gray", "Red hot", "Rainbow 2"]
 
 
-def usb_camera_protections():
+def usb_camera_protections(fifo_bias_in=True):
     """What every USB camera component needs on the ESP32-P4, called from its
     to_code(). Without it, frame processing starves the USB host: a camera's
     transfers run late or are lost, and with a 25 frames/s camera feeding the
     H.264 encoder the USB task spun on a lock until the task watchdog reset
-    the chip."""
+    the chip.
+
+    fifo_bias_in=False keeps ESP-IDF's balanced FIFO split: the IN-biased one
+    limits OUT endpoints to 256 bytes, and a camera with a 512-byte bulk OUT
+    endpoint (the Thermal Master P1) then cannot claim its interface."""
     from pathlib import Path
 
     from esphome.components.esp32 import add_idf_component, add_idf_sdkconfig_option
@@ -67,8 +71,9 @@ def usb_camera_protections():
     # Give the USB controller's receive FIFO the most room (3.3 KB rather than
     # 2.5 KB), so incoming packets wait there, not get dropped, while its DMA
     # is held up.
-    add_idf_sdkconfig_option("CONFIG_USB_HOST_HW_BUFFER_BIAS_IN", True)
-    add_idf_sdkconfig_option("CONFIG_USB_HOST_HW_BUFFER_BIAS_BALANCED", False)
+    if fifo_bias_in:
+        add_idf_sdkconfig_option("CONFIG_USB_HOST_HW_BUFFER_BIAS_IN", True)
+        add_idf_sdkconfig_option("CONFIG_USB_HOST_HW_BUFFER_BIAS_BALANCED", False)
     # Cache write-backs before DMA (H.264, JPEG, PPA) run with interrupts off
     # and hold a lock the USB driver takes; a whole frame's (614 KB at
     # 640x480) lasts far longer than the 125 us the USB interrupt has to start

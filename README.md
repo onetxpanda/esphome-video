@@ -806,11 +806,12 @@ moves it to IRAM, so the interrupt is not late. Cache write-backs before DMA
 (H.264, JPEG, PPA) run with interrupts off and hold a lock the USB driver
 takes, so ESP-IDF does them in 8 KB pieces
 (`CONFIG_ESP_MM_CACHE_MSYNC_C2M_CHUNKED_OPS`); a whole frame at once would
-outlast the microframe. `hti301` and `seek_compact_pro` set all of this up
-through `video_core`'s `usb_camera_protections()`. `thermal_master_p1` does
-not: with the IN-biased FIFO split, claiming the P1's stream interface fails
-(`EP Alloc error: ESP_ERR_NOT_SUPPORTED`), and its bulk stream works without
-the other two. With `log_timing`, lost packets are split into those the controller
+outlast the microframe. Every USB camera component (`hti301`,
+`thermal_master_p1`, `seek_compact_pro`) sets all of this up through
+`video_core`'s `usb_camera_protections()`. `thermal_master_p1` keeps the
+balanced FIFO split (`fifo_bias_in=False`): the IN-biased one limits OUT
+endpoints to 256 bytes, and the P1's stream interface has a 512-byte one, so
+claiming it fails. With `log_timing`, lost packets are split into those the controller
 did not run in time (and how many of them opened a transfer, which means the
 next transfer started late) and those received with errors. Commands (mode, range, palette,
 calibrate) are written to the camera terminal's Zoom (Absolute) control. The

@@ -18,6 +18,7 @@ from esphome.components.video_core import (
     ImageSource,
     RadiometricSource,
     inherit_device_id,
+    usb_camera_protections,
 )
 import esphome.config_validation as cv
 from esphome.const import (
@@ -480,10 +481,10 @@ async def _new_button(conf, call):
 
 
 async def to_code(config):
-    # Not usb_camera_protections(): its IN-biased USB FIFO split leaves no
-    # room for the P1's 512-byte bulk endpoint, so claiming the stream
-    # interface fails ("EP Alloc error: ESP_ERR_NOT_SUPPORTED", seen with
-    # v1.3.10). The P1 streams without them.
+    # The balanced FIFO split: with the IN-biased one, OUT endpoints are
+    # limited to 256 bytes and claiming the P1's stream interface (a 512-byte
+    # endpoint) fails ("EP MPS (512) exceeds supported limit (256)").
+    usb_camera_protections(fifo_bias_in=False)
     var = await usb_host.register_usb_client(config)
     cg.add(var.set_gain(config[CONF_GAIN]))
     cg.add(var.set_offset(config[CONF_OFFSET]))
