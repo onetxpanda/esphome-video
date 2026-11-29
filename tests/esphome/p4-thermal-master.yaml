@@ -122,6 +122,8 @@ thermal_master_p1:
       name: "P1 Overexposure Protection"
     auto_shutter:
       name: "P1 Auto Shutter"
+    auto_shutter_mode:
+      name: "P1 Auto Shutter Mode"
     auto_shutter_threshold:
       name: "P1 Auto Shutter Threshold"
     auto_shutter_min_interval:

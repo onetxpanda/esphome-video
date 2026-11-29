@@ -96,6 +96,14 @@ static void test_command_set() {
   CHECK(ta[2] == 0x43 && ta[4] == (373 & 0xFF) && ta[5] == (373 >> 8));
   CHECK(setting_write(Setting::REFLECTED, 298)[2] == 0x42);
   // The auto shutter parameters: the type at b4, the value at b5-6.
+  const Command am = setting_write(Setting::AUTO_SHUTTER_MODE, 2);
+  CHECK(am[0] == 0x01 && am[1] == 0x36 && am[2] == 0x42 && am[4] == 0 && am[5] == 2 && am[6] == 0 && crc_ok(am));
+  CHECK(setting_write(Setting::AUTO_SHUTTER_MODE, 5)[5] == 2);
+  const Command amr = setting_read(Setting::AUTO_SHUTTER_MODE);
+  CHECK(amr[0] == 0x01 && amr[1] == 0x36 && amr[2] == 0x82 && amr[4] == 0 && amr[5] == 0 &&
+        amr.response_bytes() == 2 && crc_ok(amr));
+  const uint8_t mode_two[2] = {2, 0};
+  CHECK(setting_value(Setting::AUTO_SHUTTER_MODE, mode_two, 2) == 2);
   const Command th = setting_write(Setting::AUTO_SHUTTER_MIN_INTERVAL, 0x1234);
   CHECK(th[0] == 0x10 && th[1] == 0x02 && th[2] == 0x42 && th[4] == 1 && th[5] == 0x34 && th[6] == 0x12);
   CHECK(setting_write(Setting::AUTO_SHUTTER_MAX_INTERVAL, 2)[5] == 5);  // more than 4

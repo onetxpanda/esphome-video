@@ -112,8 +112,12 @@ ThermalMasterP1::ThermalMasterP1(uint16_t vid, uint16_t pid) : usb_host::USBClie
   for (auto &k : this->known_)
     k = UNKNOWN;
   // As the vendor app does at every start: the camera's own shutter cycles
-  // and its sun detection on (the configuration can say otherwise).
+  // and its sun detection on (the configuration can say otherwise). Set the
+  // auto-shutter mode to 2 (both OOC and offset/B) so warm-up drift in the
+  // bolometer readout is re-centered on every auto-shutter cycle instead of
+  // running B-only.
   this->set_initial_setting(Setting::AUTO_SHUTTER, 1);
+  this->set_initial_setting(Setting::AUTO_SHUTTER_MODE, 2);
   this->set_initial_setting(Setting::SUN_DETECT, 1);
 }
 
@@ -305,12 +309,12 @@ void ThermalMasterP1::queue_init_() {
 // camera's limits and texts, the heartbeat, the first readings.
 void ThermalMasterP1::queue_after_start_() {
   if (this->shutter_after_start_) {
-    // A shutter cycle (offset update, the vendor app's shutter button) first:
-    // after a start the temperatures read several degrees low until the
-    // camera's own next shutter cycle. Queued directly, so a full queue
-    // cannot drop it.
-    ESP_LOGI(TAG, "Command: %s (after the start)", action_name(Action::SHUTTER));
-    this->jobs_.push_back(this->make_job_(action_name(Action::SHUTTER), action_command(Action::SHUTTER)));
+    // A closed-shutter OOC + offset (B) cycle first: on stream start the
+    // camera's irsc_init runs OOC with the shutter open, and a B-only update
+    // does not re-center OOC against the closed shutter. Queued directly, so a
+    // full queue cannot drop it.
+    ESP_LOGI(TAG, "Command: %s (after the start)", action_name(Action::SHUTTER_BOTH));
+    this->jobs_.push_back(this->make_job_(action_name(Action::SHUTTER_BOTH), action_command(Action::SHUTTER_BOTH)));
   }
   this->publish_text_(this->info_texts_[static_cast<size_t>(Info::NAME)], this->model_);
   this->publish_text_(this->info_texts_[static_cast<size_t>(Info::FIRMWARE)], this->firmware_);

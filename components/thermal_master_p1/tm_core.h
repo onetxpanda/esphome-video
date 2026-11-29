@@ -159,6 +159,7 @@ enum class Setting : uint8_t {
   OVEREXPOSURE_PROTECTION,    // 0..2 (the library also calls this command "all FFC functions":
                               // 0 available, 1 unavailable, 2 cancel)
   AUTO_SHUTTER,               // switch: the camera's own shutter cycles
+  AUTO_SHUTTER_MODE,          // 0 offset (B) only, 1 OOC only, 2 both OOC and offset
   AUTO_SHUTTER_THRESHOLD,     // the camera's auto shutter parameters (units not given)
   AUTO_SHUTTER_MIN_INTERVAL,
   AUTO_SHUTTER_MAX_INTERVAL,  // more than 4

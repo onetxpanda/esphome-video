@@ -123,6 +123,7 @@ static const SettingInfo SETTINGS[static_cast<size_t>(Setting::COUNT)] = {
     {"sun_detect_roundness", 0x4A0310, Place::PAIR_B4, 0, 0x8A0310, 0, 0, 0, 100, 0, false},
     {"overexposure_protection", 0x4C0310, Place::B4, 0, 0x8D0310, 0, 0, 0, 2, 0, false},
     {"auto_shutter", 0x410210, Place::B4, 0, 0x810210, 0, 0, 0, 1, 0, false},
+    {"auto_shutter_mode", 0x423601, Place::U16_B5, 0, 0x823601, 0, 0, 0, 2, 0, false},
     {"auto_shutter_threshold", 0x420210, Place::U16_B5, 0, 0x820210, 0, 1, 0, 65535, 0, false},
     {"auto_shutter_min_interval", 0x420210, Place::U16_B5, 1, 0x820210, 1, 1, 0, 65535, 0, false},
     {"auto_shutter_max_interval", 0x420210, Place::U16_B5, 2, 0x820210, 2, 1, 5, 65535, 0, false},

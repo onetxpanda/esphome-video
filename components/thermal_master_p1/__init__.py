@@ -153,6 +153,10 @@ SETTINGS = {
         _sel(("off", "Off", 0), ("on", "On", 1), ("mode_2", "Mode 2", 2)),
     ),
     "auto_shutter": ("AUTO_SHUTTER", _SWITCH),
+    "auto_shutter_mode": (
+        "AUTO_SHUTTER_MODE",
+        _sel(("offset", "Offset (B) only", 0), ("ooc", "OOC only", 1), ("both", "Both OOC and offset", 2)),
+    ),
     "auto_shutter_threshold": ("AUTO_SHUTTER_THRESHOLD", _WORD),
     "auto_shutter_min_interval": ("AUTO_SHUTTER_MIN_INTERVAL", _WORD),
     "auto_shutter_max_interval": ("AUTO_SHUTTER_MAX_INTERVAL", _num(5, 65535, 1)),
@@ -401,10 +405,11 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_UPDATE_INTERVAL, default="60s"): cv.positive_time_period_milliseconds,
             # The library's keepalive; off unless set (the vendor app sends none to a P1).
             cv.Optional(CONF_HEARTBEAT_INTERVAL): cv.positive_time_period_milliseconds,
-            # A shutter cycle as soon as the camera has started (each start,
-            # including the restarts after the stream stops): the
-            # temperatures otherwise read low until its own next one.
-            cv.Optional(CONF_SHUTTER_AFTER_START, default=False): cv.boolean,
+            # A closed-shutter OOC + offset calibration as soon as the camera
+            # has started (each start, including warm restarts): the camera's
+            # own start-up OOC runs with the shutter open, and its B-only
+            # update does not correct OOC drift.
+            cv.Optional(CONF_SHUTTER_AFTER_START, default=True): cv.boolean,
             # If no camera has appeared this long after boot, power the USB
             # port off and on once. A camera left mid-stream by a reboot of
             # this board keeps its power and does not announce itself again.

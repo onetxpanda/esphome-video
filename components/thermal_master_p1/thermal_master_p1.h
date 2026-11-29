@@ -175,7 +175,7 @@ class ThermalMasterP1 : public usb_host::USBClient, public video::RadiometricSou
   // One value of a pair setting; the other stays as the camera last reported it.
   void write_setting_part(Setting s, int part, int32_t v);
   void press(Action a);
-  void trigger_shutter() { this->press(Action::SHUTTER); }
+  void trigger_shutter() { this->press(Action::SHUTTER_BOTH); }
   // Powers the USB port off and on: everything on it starts afresh, as if
   // unplugged and plugged in again.
   void restart_usb();
@@ -293,7 +293,7 @@ class ThermalMasterP1 : public usb_host::USBClient, public video::RadiometricSou
   // Configuration and options.
   uint8_t num_transfers_{4};
   bool log_timing_{false};
-  bool shutter_after_start_{false};
+  bool shutter_after_start_{true};
   uint32_t poll_ms_{60000}, heartbeat_ms_{0};
   std::atomic<float> gain_{1.0f}, offset_{0.0f};
   int32_t initial_[static_cast<size_t>(Setting::COUNT)]{};
