@@ -44,7 +44,10 @@ class Isp : public Component,
 
   // RadiometricSink (source's task)
   void on_radiometric_frame(const video::RadiometricFrame &frame) override;
-  bool wants_frames() const override { return this->sinks_.any_wants(); }
+  // No new frame while one still waits to be drawn: it would only replace
+  // that one, and the stages before (a radiometric's filters, run on the
+  // camera's task) would have spent a frame's work on it for nothing.
+  bool wants_frames() const override { return !this->has_pending_.load() && this->sinks_.any_wants(); }
   // ImageSource
   void add_image_sink(video::ImageSink *sink) override { this->sinks_.add(sink); }
   // Draws the last frame again at once (thread-safe). Every option change
@@ -126,7 +129,7 @@ class Isp : public Component,
   std::atomic<uint8_t> palette_{static_cast<uint8_t>(Palette::IRONBOW)};
   uint8_t palette_applied_{0xFF};  // ISP task only
   video::RadiometricFrame pending_;
-  bool has_pending_{false};
+  std::atomic<bool> has_pending_{false};
   video::RadiometricFrame last_;  // the last frame drawn, to draw again on a change
   bool refresh_{false};           // draw last_ again
   uint32_t last_ts_{0};           // ISP task: the last new frame's time, for curve_blend
