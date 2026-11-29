@@ -32,10 +32,11 @@ static constexpr uint8_t REQ_SET_INTERFACE = 0x0B;
 static constexpr uint8_t STREAM_INTERFACE = 1;
 static constexpr uint8_t STREAM_ALT = 1;
 static constexpr uint8_t BULK_IN_EP = 0x81;
-// A whole frame (start marker and rows) per transfer, as the vendor app reads
-// it, rounded up to whole 512-byte packets: the rows end with a short packet,
-// which ends the transfer, and the end marker comes as a transfer of its own.
-static constexpr size_t TRANSFER_BYTES = (BODY_BYTES + 511) / 512 * 512;  // 77,824
+// A whole number of 512-byte packets; a frame's rows end with a short packet
+// and its end marker comes as a transfer of its own. Kept small: transfer
+// buffers come from internal DMA RAM, whose largest free block can be under
+// 90 KB, so whole-frame (77,824-byte) transfers could not be allocated.
+static constexpr size_t TRANSFER_BYTES = 16 * 512;
 static constexpr size_t RAW_FRAMES = 3;  // assembling, waiting, processing
 static constexpr size_t RAD_FRAMES = 4;  // stages after this one may hold frames
 static constexpr size_t IMG_FRAMES = 4;
