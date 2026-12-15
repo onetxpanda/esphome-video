@@ -108,22 +108,23 @@ template<typename T> class LargeBuffer {
   size_t count_{0};
 };
 
-class FramePool;
+struct FramePoolState;
 
-// One pooled buffer. Owned by its pool; handed out as FrameRef.
+// One pooled buffer. Owned by its pool's state; handed out as FrameRef.
 struct FrameBuffer {
   uint8_t *data{nullptr};
   size_t capacity{0};
-  FramePool *pool{nullptr};
   std::atomic<int> refs{0};
 };
 
 // A counted reference to a FrameBuffer. Copying adds a reference; the last
-// reference to go returns the buffer to its pool.
+// reference to go returns the buffer to its pool (or frees it if the pool has
+// already been destroyed, e.g. when a producer resizes its pool while a
+// downstream stage still holds the previous frame).
 class FrameRef {
  public:
   FrameRef() = default;
-  explicit FrameRef(FrameBuffer *b);
+  FrameRef(FrameBuffer *b, std::shared_ptr<FramePoolState> pool);
   FrameRef(const FrameRef &o);
   FrameRef(FrameRef &&o) noexcept;
   FrameRef &operator=(const FrameRef &o);
@@ -136,11 +137,14 @@ class FrameRef {
 
  private:
   FrameBuffer *b_{nullptr};
+  std::shared_ptr<FramePoolState> pool_;
 };
 
 // A fixed set of equally sized buffers (size rounded up to a multiple of
 // `align`, as DMA engines such as the P4's PPA require). acquire() returns a free buffer or an
 // empty FrameRef when all are in use (the producer then drops that frame).
+// Destroying a pool while FrameRefs are still held is safe: idle buffers are
+// freed at once, and each held buffer stays valid until its last FrameRef goes.
 class FramePool {
  public:
   FramePool(size_t count, size_t size, size_t align = 64, BufferAllocator alloc = default_allocator());
@@ -148,21 +152,13 @@ class FramePool {
   FramePool(const FramePool &) = delete;
   FramePool &operator=(const FramePool &) = delete;
 
-  bool ok() const { return this->ok_; }
-  size_t buffer_size() const { return this->size_; }
+  bool ok() const;
+  size_t buffer_size() const;
   FrameRef acquire();
   size_t free_count() const;
 
  private:
-  friend class FrameRef;
-  void release_(FrameBuffer *b);
-
-  BufferAllocator alloc_;
-  size_t size_;
-  bool ok_{false};
-  std::vector<std::unique_ptr<FrameBuffer>> buffers_;
-  mutable std::mutex mutex_;
-  std::vector<FrameBuffer *> free_;
+  std::shared_ptr<FramePoolState> state_;
 };
 
 // A point of interest carried with a frame (e.g. the hottest pixel), with a

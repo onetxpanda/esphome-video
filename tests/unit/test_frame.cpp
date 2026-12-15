@@ -131,11 +131,46 @@ static void test_large_buffer() {
   CHECK(b.data() == nullptr);
 }
 
+static void test_pool_destroyed_while_held() {
+  // Reproduces a producer resizing its pool (e.g. radiometric switching from a
+  // 32x24 MLX90640 to a 256x192 P1) while a downstream stage still holds a
+  // FrameRef from the old pool.
+  std::atomic<int> allocs{0}, frees{0};
+  BufferAllocator base = default_allocator();
+  BufferAllocator counting;
+  counting.alloc = [&](size_t sz, size_t al) {
+    allocs++;
+    return base.alloc(sz, al);
+  };
+  counting.free = [&](void *p) {
+    frees++;
+    base.free(p);
+  };
+
+  FrameRef held;
+  {
+    FramePool pool(3, 1024, 64, counting);
+    CHECK(pool.ok() && allocs == 3 && frees == 0);
+    held = pool.acquire();
+    held.data()[0] = 0x5A;
+    held.data()[1023] = 0xA5;
+  }
+  // Idle buffers freed immediately; the held buffer stays valid.
+  CHECK(frees == 2);
+  CHECK(held && held.data()[0] == 0x5A && held.data()[1023] == 0xA5);
+  FrameRef copy = held;
+  held.reset();
+  CHECK(frees == 2 && copy.data()[0] == 0x5A);
+  copy.reset();
+  CHECK(frees == 3);
+}
+
 int main() {
   test_large_buffer();
   test_pool_basics();
   test_frames_hold_buffers();
   test_failed_allocation();
+  test_pool_destroyed_while_held();
   test_threads();
   std::printf("%d checks, %d failures\n", g_checks, g_failures);
   return g_failures ? 1 : 0;
