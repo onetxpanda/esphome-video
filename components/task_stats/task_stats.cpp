@@ -5,8 +5,13 @@
 #include <cstring>
 
 #include <esp_heap_caps.h>
+#include <esp_idf_version.h>
 #include <esp_memory_utils.h>
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 0, 0)
+#include <freertos/freertos_debug.h>
+#else
 #include <esp_private/freertos_debug.h>
+#endif
 
 #include "esphome/core/log.h"
 
