@@ -146,13 +146,14 @@ float correct_emissivity(float t, float e_source, float e, float reflected) {
   return to4 > 0 ? static_cast<float>(std::sqrt(std::sqrt(to4)) - ZERO_C) : static_cast<float>(-ZERO_C);
 }
 
-std::string format_spots(const Spot *spots, uint8_t count) {
+std::string format_spots(const Spot *spots, uint8_t count, uint8_t primary_spot) {
   std::string s;
-  char buf[48];
+  char buf[52];
   for (uint8_t i = 0; i < count; i++) {
     const uint8_t m = spots[i].material < MATERIAL_COUNT ? spots[i].material : 0;
-    std::snprintf(buf, sizeof(buf), "%s%.1f,%.1f,%s,%u", i ? ";" : "", spots[i].x * 100.0f, spots[i].y * 100.0f,
-                  MATERIALS[m].key, spots[i].color);
+    const bool is_primary = primary_spot > 0 && static_cast<uint8_t>(i + 1) == primary_spot;
+    std::snprintf(buf, sizeof(buf), "%s%.1f,%.1f,%s,%u%s", i ? ";" : "", spots[i].x * 100.0f, spots[i].y * 100.0f,
+                  MATERIALS[m].key, spots[i].color, is_primary ? ",1" : "");
     s += buf;
   }
   return s;
@@ -168,7 +169,9 @@ uint8_t free_spot_color(const Spot *spots, uint8_t count) {
   return MAX_SPOTS;
 }
 
-bool toggle_spot(Spot *spots, uint8_t &count, float fx, float fy, float aspect, uint8_t material) {
+bool toggle_spot(Spot *spots, uint8_t &count, float fx, float fy, float aspect, uint8_t material, int *removed_index) {
+  if (removed_index != nullptr)
+    *removed_index = -1;
   fx = clamp01(fx);
   fy = clamp01(fy);
   int nearest = -1;
@@ -183,6 +186,8 @@ bool toggle_spot(Spot *spots, uint8_t &count, float fx, float fy, float aspect, 
     }
   }
   if (nearest >= 0) {
+    if (removed_index != nullptr)
+      *removed_index = nearest;
     for (uint8_t i = nearest; i + 1 < count; i++)
       spots[i] = spots[i + 1];
     count--;

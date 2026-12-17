@@ -67,6 +67,7 @@ const CSS = `
   button { font: inherit; padding: 4px 10px; cursor: pointer; color: var(--primary-text-color);
     background: none; border: 1px solid var(--divider-color); border-radius: 4px; }
   button:disabled { opacity: .5; cursor: default; }
+  button.primary.active { border-color: var(--primary-color); color: var(--primary-color); font-weight: 500; }
   .swatch { flex: none; width: 22px; height: 22px; box-sizing: border-box; border-radius: 50%;
     border: 2px solid #000; }
   .list { padding-bottom: 8px; }
@@ -78,8 +79,14 @@ const CSS = `
 function parseSpots(text) {
   if (!text || text === 'unknown' || text === 'unavailable') return [];
   return text.split(';').filter(Boolean).map((part) => {
-    const [x, y, material, color] = part.split(',');
-    return { x: parseFloat(x), y: parseFloat(y), material: material || 'default', color: parseInt(color, 10) };
+    const [x, y, material, color, primary] = part.split(',');
+    return {
+      x: parseFloat(x),
+      y: parseFloat(y),
+      material: material || 'default',
+      color: parseInt(color, 10),
+      primary: primary === '1',
+    };
   }).filter((s) => Number.isFinite(s.x) && Number.isFinite(s.y));
 }
 
@@ -106,7 +113,9 @@ class ThermalSpotCard extends HTMLElement {
       material: action('material_action', 'thermal_spot_material'),
       remove: action('remove_action', 'thermal_remove_spot'),
       clear: action('clear_action', 'thermal_clear_spots'),
+      primary: action('primary_action', 'thermal_primary_spot'),
     };
+    this._primaryLabel = config.primary_label || 'Floor';
   }
 
   set hass(hass) {
@@ -258,10 +267,15 @@ class ThermalSpotCard extends HTMLElement {
       swatch.style.background = SPOT_COLORS[s.color] || '#fff';
       const sel = materialSelect(s.material);
       sel.addEventListener('change', () => this._call('material', { spot: i + 1, material: sel.value }));
+      const pri = document.createElement('button');
+      pri.className = s.primary ? 'primary active' : 'primary';
+      pri.textContent = `${s.primary ? '★' : '☆'} ${this._primaryLabel}`;
+      pri.title = s.primary ? `Unset as ${this._primaryLabel} sensor` : `Use this spot as ${this._primaryLabel} sensor`;
+      pri.addEventListener('click', () => this._call('primary', { spot: i + 1 }));
       const del = document.createElement('button');
       del.textContent = 'Remove';
       del.addEventListener('click', () => this._call('remove', { spot: i + 1 }));
-      row.append(swatch, sel, del);
+      row.append(swatch, sel, pri, del);
       return row;
     }));
     this._empty.hidden = this._spots.length > 0;

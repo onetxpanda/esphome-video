@@ -3,7 +3,7 @@ palette, mirroring, upscaling and output pixel format. Output is an image
 source (for an overlay, encoder or camera)."""
 
 import esphome.codegen as cg
-from esphome.components import text_sensor
+from esphome.components import sensor, text_sensor
 from esphome.components.esp32 import get_esp32_variant, include_builtin_idf_component
 from esphome.components.esp32.const import VARIANT_ESP32P4
 from esphome.components.video_controls import (
@@ -31,6 +31,7 @@ from esphome.const import (
     CONF_ID,
     CONF_SOURCE,
     DEVICE_CLASS_TEMPERATURE,
+    STATE_CLASS_MEASUREMENT,
     UNIT_CELSIUS,
 )
 from esphome.helpers import fnv1_hash
@@ -38,7 +39,7 @@ from esphome.helpers import fnv1_hash
 CODEOWNERS = ["@onetxpanda"]
 MULTI_CONF = True  # e.g. one chain per camera
 DEPENDENCIES = ["esp32"]
-AUTO_LOAD = ["video_core", "video_controls", "text_sensor"]
+AUTO_LOAD = ["video_core", "video_controls", "sensor", "text_sensor"]
 
 CONF_SCALE = "scale"
 CONF_FIT = "fit"
@@ -56,6 +57,7 @@ CONF_EQUALIZE = "equalize"
 CONF_DETAIL = "detail"
 CONF_CLEAR_SPOTS = "clear_spots"
 CONF_SPOTS = "spots"
+CONF_PRIMARY_SPOT_TEMPERATURE = "primary_spot_temperature"
 
 FORMATS = {"RGB565_LE": "RGB565_LE", "RGB565_BE": "RGB565_BE", "RGB888": "RGB888", "GRAY8": "GRAY8"}
 # Older names, kept working.
@@ -91,7 +93,7 @@ def _palette(value):
 
 
 CONFIG_SCHEMA = cv.All(
-    inherit_device_id("controls.*", "spots"),
+    inherit_device_id("controls.*", "spots", "primary_spot_temperature"),
     cv.Schema(
         {
             cv.GenerateID(): cv.declare_id(Isp),
@@ -145,9 +147,16 @@ CONFIG_SCHEMA = cv.All(
                     cv.Optional(CONF_CLEAR_SPOTS): button_control(),
                 }
             ),
-            # Text sensor listing the spots ("x,y,material,color;..."), e.g.
+            # Text sensor listing the spots ("x,y,material,color[,1];..."), e.g.
             # for a dashboard card that places them.
             cv.Optional(CONF_SPOTS): text_sensor.text_sensor_schema(),
+            # Temperature sensor for the designated primary spot (emissivity-corrected).
+            cv.Optional(CONF_PRIMARY_SPOT_TEMPERATURE): sensor.sensor_schema(
+                unit_of_measurement=UNIT_CELSIUS,
+                accuracy_decimals=1,
+                device_class=DEVICE_CLASS_TEMPERATURE,
+                state_class=STATE_CLASS_MEASUREMENT,
+            ),
             cv.Optional(CONF_LOG_TIMING, default=False): cv.boolean,
         }
     ).extend(cv.COMPONENT_SCHEMA),
@@ -215,3 +224,6 @@ async def to_code(config):
     if CONF_SPOTS in config:
         sens = await text_sensor.new_text_sensor(config[CONF_SPOTS])
         cg.add(var.set_spots_text_sensor(sens))
+    if CONF_PRIMARY_SPOT_TEMPERATURE in config:
+        sens = await sensor.new_sensor(config[CONF_PRIMARY_SPOT_TEMPERATURE])
+        cg.add(var.set_primary_spot_sensor(sens))

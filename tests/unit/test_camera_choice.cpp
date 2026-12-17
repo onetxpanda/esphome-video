@@ -44,6 +44,14 @@ int main() {
   last[0] = 0xFFFFFF00u;
   CHECK(choose_camera(last, seen, 2, 0x00000100u, T, 1) == 0);
 
+  // Explicit camera selection overrides Auto priority, even when both send or the chosen one is silent.
+  last[0] = 50000;
+  last[1] = 50000;
+  CHECK(choose_camera(last, seen, 2, 50100, T, 0, 1) == 1);  // force MLX while P1 is also sending
+  CHECK(choose_camera(last, seen, 2, 90000, T, 1, 0) == 0);  // force P1 even when timed out
+  CHECK(choose_camera(last, seen, 2, 50100, T, 1, NO_CAMERA) == 0);  // Auto picks P1 again
+  CHECK(choose_camera(last, seen, 2, 50100, T, 1, 99) == 0);  // out-of-range forced falls back to Auto
+
   std::printf("%s (%d failure%s)\n", g_failures ? "FAILED" : "camera choice OK", g_failures,
               g_failures == 1 ? "" : "s");
   return g_failures ? 1 : 0;

@@ -120,17 +120,20 @@ uint8_t material_index(const std::string &name);
 // temperature is unknown.
 float correct_emissivity(float t, float e_source, float e, float reflected);
 
-// The spot list as text for a text sensor: "x,y,material,color;..." with x
-// and y in percent (one decimal), the material's key and the colour index.
-std::string format_spots(const Spot *spots, uint8_t count);
+// The spot list as text for a text sensor: "x,y,material,color[,1];..." with x
+// and y in percent (one decimal), the material's key, the colour index, and an
+// optional ",1" on the designated primary spot (1-based `primary_spot`, 0 = none).
+std::string format_spots(const Spot *spots, uint8_t count, uint8_t primary_spot = 0);
 // How close to a spot a toggle removes it, as a fraction of the image
 // height: about the reach of an overlay's reticle (28 px of 480).
 static constexpr float SPOT_HIT_RADIUS = 0.06f;
 // Removes the spot nearest (fx, fy) if it is within SPOT_HIT_RADIUS, else adds
 // a spot of `material` there (when fewer than MAX_SPOTS) with the lowest
 // colour no other spot has. `aspect` is the image's width over its height.
+// If `removed_index` is non-null, it is set to the 0-based index removed, or -1.
 // Returns whether the list changed.
-bool toggle_spot(Spot *spots, uint8_t &count, float fx, float fy, float aspect, uint8_t material);
+bool toggle_spot(Spot *spots, uint8_t &count, float fx, float fy, float aspect, uint8_t material,
+                 int *removed_index = nullptr);
 // The lowest colour none of `spots` has (MAX_SPOTS when all are taken).
 uint8_t free_spot_color(const Spot *spots, uint8_t count);
 // The output pixel at (fx, fy) of an out_w x out_h image.

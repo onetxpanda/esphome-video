@@ -49,6 +49,9 @@ class CameraSwitch : public Component, public video::RadiometricSource {
   void add_camera(const char *name, video::RadiometricSource *source);
   void set_timeout(uint32_t ms) { this->timeout_ms_ = ms; }
   void set_wait_for_api(bool v) { this->wait_for_api_ = v; }
+  // Runtime selection (main loop): 0 = Auto (first camera sending frames),
+  // 1..N = force camera index - 1.
+  void set_selection(size_t index);
 #ifdef USE_TEXT_SENSOR
   void set_camera_text_sensor(text_sensor::TextSensor *s) { this->camera_sensor_ = s; }
 #endif
@@ -64,6 +67,7 @@ class CameraSwitch : public Component, public video::RadiometricSource {
   video::SinkList<video::RadiometricSink> sinks_;
   std::atomic<uint32_t> last_ms_[MAX_CAMERAS]{};
   std::atomic<bool> seen_[MAX_CAMERAS]{};
+  std::atomic<int> forced_{NO_CAMERA};
   std::atomic<int> active_{NO_CAMERA};
   uint32_t timeout_ms_{10000};
   uint32_t last_check_ms_{0};

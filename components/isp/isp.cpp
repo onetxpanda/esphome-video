@@ -63,10 +63,16 @@ void Isp::setup() {
         this->spots_[this->spot_count_++] = sp;
       }
     }
+    this->primary_spot_pref_ = global_preferences->make_preference<uint8_t>(this->spots_key_ ^ 0x5052494Du);
+    uint8_t p = 0;
+    if (this->primary_spot_pref_.load(&p) && p <= this->spot_count_) {
+      std::lock_guard<std::mutex> lock(this->mutex_);
+      this->primary_spot_ = p;
+    }
   }
 #ifdef USE_TEXT_SENSOR
   if (this->spots_sensor_ != nullptr)
-    this->spots_sensor_->publish_state(format_spots(this->spots_.data(), this->spot_count_));
+    this->spots_sensor_->publish_state(format_spots(this->spots_.data(), this->spot_count_, this->primary_spot_));
 #endif
 #ifdef USE_ISP_PPA
   ppa_client_config_t cfg{};
@@ -104,10 +110,14 @@ void Isp::dump_config() {
   ESP_LOGCONFIG(TAG, "  Rotation: %u degrees clockwise", DEGREES[static_cast<uint8_t>(this->opt_.rotate) & 3]);
   ESP_LOGCONFIG(TAG, "  Spots: %u of %u", this->spot_count_, MAX_SPOTS);
   for (uint8_t i = 0; i < this->spot_count_; i++)
-    ESP_LOGCONFIG(TAG, "    %u: %.1f%%, %.1f%%, %s, colour %u", i + 1, this->spots_[i].x * 100.0f,
-                  this->spots_[i].y * 100.0f, MATERIALS[this->spots_[i].material].label, this->spots_[i].color);
+    ESP_LOGCONFIG(TAG, "    %u: %.1f%%, %.1f%%, %s, colour %u%s", i + 1, this->spots_[i].x * 100.0f,
+                  this->spots_[i].y * 100.0f, MATERIALS[this->spots_[i].material].label, this->spots_[i].color,
+                  static_cast<uint8_t>(i + 1) == this->primary_spot_ ? " (primary)" : "");
 #ifdef USE_TEXT_SENSOR
   LOG_TEXT_SENSOR("  ", "Spots", this->spots_sensor_);
+#endif
+#ifdef USE_SENSOR
+  LOG_SENSOR("  ", "Primary Spot Temperature", this->primary_spot_sensor_);
 #endif
 #ifndef USE_ISP_PPA
   if (this->scaler_ == Scaler::PPA)
@@ -187,8 +197,16 @@ void Isp::toggle_spot(float x_percent, float y_percent, const std::string &mater
   bool changed, full;
   {
     std::lock_guard<std::mutex> lock(this->mutex_);
+    int removed = -1;
     changed = isp::toggle_spot(this->spots_.data(), this->spot_count_, x_percent / 100.0f, y_percent / 100.0f,
-                               this->aspect_, material_index(material));
+                               this->aspect_, material_index(material), &removed);
+    if (removed >= 0) {
+      const uint8_t r1 = static_cast<uint8_t>(removed + 1);
+      if (this->primary_spot_ == r1)
+        this->primary_spot_ = 0;
+      else if (this->primary_spot_ > r1)
+        this->primary_spot_--;
+    }
     full = this->spot_count_ >= MAX_SPOTS;
   }
   if (changed) {
@@ -208,6 +226,20 @@ void Isp::set_spot_material(int spot, const std::string &material) {
   this->spots_changed_();
 }
 
+void Isp::set_primary_spot(int spot) {
+  {
+    std::lock_guard<std::mutex> lock(this->mutex_);
+    if (spot <= 0 || spot > this->spot_count_) {
+      this->primary_spot_ = 0;
+    } else if (this->primary_spot_ == static_cast<uint8_t>(spot)) {
+      this->primary_spot_ = 0;
+    } else {
+      this->primary_spot_ = static_cast<uint8_t>(spot);
+    }
+  }
+  this->spots_changed_();
+}
+
 void Isp::remove_spot(int spot) {
   {
     std::lock_guard<std::mutex> lock(this->mutex_);
@@ -216,6 +248,10 @@ void Isp::remove_spot(int spot) {
     for (int i = spot - 1; i + 1 < this->spot_count_; i++)
       this->spots_[i] = this->spots_[i + 1];
     this->spot_count_--;
+    if (this->primary_spot_ == static_cast<uint8_t>(spot))
+      this->primary_spot_ = 0;
+    else if (this->primary_spot_ > static_cast<uint8_t>(spot))
+      this->primary_spot_--;
   }
   this->spots_changed_();
 }
@@ -224,23 +260,32 @@ void Isp::clear_spots() {
   {
     std::lock_guard<std::mutex> lock(this->mutex_);
     this->spot_count_ = 0;
+    this->primary_spot_ = 0;
   }
   this->spots_changed_();
 }
 
 void Isp::spots_changed_() {
   SpotStore st{};
+  uint8_t primary = 0;
   {
     std::lock_guard<std::mutex> lock(this->mutex_);
     st.count = this->spot_count_;
     for (uint8_t i = 0; i < this->spot_count_; i++)
       st.spots[i] = this->spots_[i];
+    primary = this->primary_spot_;
   }
-  if (this->spots_key_ != 0)
+  if (this->spots_key_ != 0) {
     this->spots_pref_.save(&st);
+    this->primary_spot_pref_.save(&primary);
+  }
+  if (primary == 0) {
+    this->primary_temp_.store(NAN);
+    this->last_primary_pub_ms_ = 0;
+  }
 #ifdef USE_TEXT_SENSOR
   if (this->spots_sensor_ != nullptr)
-    this->spots_sensor_->publish_state(format_spots(st.spots, st.count));
+    this->spots_sensor_->publish_state(format_spots(st.spots, st.count, primary));
 #endif
   this->request_refresh();
 }
@@ -268,6 +313,7 @@ void Isp::task_loop_() {
     Scaler scaler;
     std::array<Spot, MAX_SPOTS> spots;
     uint8_t spot_count;
+    uint8_t primary_spot;
     bool refresh = false;
     {
       std::lock_guard<std::mutex> lock(this->mutex_);
@@ -290,6 +336,7 @@ void Isp::task_loop_() {
       scaler = this->scaler_;
       spots = this->spots_;
       spot_count = this->spot_count_;
+      primary_spot = this->primary_spot_;
       if (f.width > 0 && f.height > 0)
         this->aspect_ = rotation_swaps(this->opt_.rotate) ? static_cast<float>(f.height) / f.width
                                                           : static_cast<float>(f.width) / f.height;
@@ -309,7 +356,7 @@ void Isp::task_loop_() {
       this->have_last_ts_ = true;
     }
     const uint32_t t0 = millis();
-    this->process_(f, o, scaler, spots.data(), spot_count, refresh);
+    this->process_(f, o, scaler, spots.data(), spot_count, primary_spot, refresh);
     // Rest as long as the frame took, at least a tick, before the next one:
     // the ISP then takes at most half a core whatever its settings. Frames
     // arriving faster than it can process them were dropping already; without
@@ -323,7 +370,7 @@ void Isp::task_loop_() {
 }
 
 void Isp::process_(const video::RadiometricFrame &frame, const Options &opt, Scaler scaler, const Spot *spots,
-                   uint8_t spot_count, bool refresh) {
+                   uint8_t spot_count, uint8_t primary_spot, bool refresh) {
   // A rotated frame is turned (with its mirroring) into a frame of its own
   // first; everything below then works on the picture as shown, so spots and
   // marks land where they are seen. Unrotated frames are mirrored on the way.
@@ -419,13 +466,19 @@ void Isp::process_(const video::RadiometricFrame &frame, const Options &opt, Sca
   }
   // Spots: placed on the image as shown, measured on the input under them
   // and corrected for their material.
+  float primary_v = NAN;
   for (uint8_t i = 0; i < spot_count; i++) {
     const Point p = spot_point(out.width, out.height, spots[i].x, spots[i].y);
     const float v = correct_emissivity(spot_value(temps, in_w, in_h, o, spots[i].x, spots[i].y), frame.emissivity,
                                        MATERIALS[spots[i].material].emissivity, frame.reflected);
+    if (primary_spot > 0 && static_cast<uint8_t>(i + 1) == primary_spot)
+      primary_v = v;
     out.annotations.add(
         {static_cast<float>(p.x), static_cast<float>(p.y), v, video::AnnotationKind::SPOT, spots[i].color});
   }
+  this->primary_temp_.store(primary_v);
+  if (std::isfinite(primary_v))
+    this->primary_temp_ms_.store(millis());
   this->sinks_.deliver(out, [](video::ImageSink *sk, const video::ImageFrame &fr) { sk->on_image_frame(fr); });
   const uint32_t t3 = micros();
   this->frames_++;
@@ -516,9 +569,24 @@ bool Isp::render_ppa_(const Options &o, video::ImageFrame &out) {
 }
 
 void Isp::loop() {
+  const uint32_t now = millis();
+#ifdef USE_SENSOR
+  if (this->primary_spot_sensor_ != nullptr &&
+      (!this->primary_published_ || this->last_primary_pub_ms_ == 0 || now - this->last_primary_pub_ms_ >= 1000)) {
+    this->last_primary_pub_ms_ = now;
+    float t = this->primary_temp_.load();
+    if (std::isfinite(t) && now - this->primary_temp_ms_.load() > 15000)
+      t = NAN;
+    const bool both_nan = std::isnan(t) && std::isnan(this->last_primary_published_);
+    if (!this->primary_published_ || (!both_nan && t != this->last_primary_published_)) {
+      this->primary_spot_sensor_->publish_state(t);
+      this->last_primary_published_ = t;
+      this->primary_published_ = true;
+    }
+  }
+#endif
   if (!this->log_timing_)
     return;
-  const uint32_t now = millis();
   if (this->last_report_ms_ == 0) {
     this->last_report_ms_ = now;
     return;

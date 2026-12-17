@@ -908,7 +908,15 @@ static void test_spots() {
   // The list as text for the card.
   isp::Spot two[2] = {{0.25f, 0.5f, isp::material_index("wood"), 3}, {1.0f, 0.0f, 0, 0}};
   CHECK(isp::format_spots(two, 2) == "25.0,50.0,wood,3;100.0,0.0,default,0");
+  CHECK(isp::format_spots(two, 2, 1) == "25.0,50.0,wood,3,1;100.0,0.0,default,0");
+  CHECK(isp::format_spots(two, 2, 2) == "25.0,50.0,wood,3;100.0,0.0,default,0,1");
   CHECK(isp::format_spots(two, 0).empty());
+  // toggle_spot reports the removed index when removing a spot.
+  int removed = 99;
+  uint8_t tn = 2;
+  isp::Spot tspots[2] = {two[0], two[1]};
+  CHECK(isp::toggle_spot(tspots, tn, 0.25f, 0.5f, aspect, 0, &removed) && tn == 1 && removed == 0);
+  CHECK(isp::toggle_spot(tspots, tn, 0.5f, 0.5f, aspect, 0, &removed) && tn == 2 && removed == -1);
   // The longest list fits a Home Assistant state (255 characters).
   isp::Spot most[isp::MAX_SPOTS];
   uint8_t longest = 0;
@@ -917,7 +925,7 @@ static void test_spots() {
       longest = i;
   for (uint8_t i = 0; i < isp::MAX_SPOTS; i++)
     most[i] = isp::Spot{1.0f, 1.0f, longest, i};
-  CHECK(isp::format_spots(most, isp::MAX_SPOTS).size() <= 255);
+  CHECK(isp::format_spots(most, isp::MAX_SPOTS, 1).size() <= 255);
 }
 
 int main() {

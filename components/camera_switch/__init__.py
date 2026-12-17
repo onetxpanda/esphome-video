@@ -5,16 +5,18 @@ serve every camera. The first camera listed that has sent a frame within
 
 import esphome.codegen as cg
 from esphome.components import text_sensor
+from esphome.components.video_controls import new_select_control, select_control
 from esphome.components.video_core import RadiometricSource
 import esphome.config_validation as cv
 from esphome.const import CONF_ID, CONF_NAME, CONF_SOURCE, CONF_TIMEOUT
 
 CODEOWNERS = ["@onetxpanda"]
-AUTO_LOAD = ["video_core", "text_sensor"]
+AUTO_LOAD = ["video_core", "video_controls", "text_sensor"]
 MULTI_CONF = True
 
 CONF_CAMERAS = "cameras"
 CONF_CAMERA = "camera"
+CONF_SELECT = "select"
 CONF_WAIT_FOR_API = "wait_for_api"
 
 ns = cg.esphome_ns.namespace("camera_switch")
@@ -54,6 +56,8 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_WAIT_FOR_API, default=False): cv.boolean,
             # Text sensor: the camera in use, or "None".
             cv.Optional(CONF_CAMERA): text_sensor.text_sensor_schema(icon="mdi:camera"),
+            # Select: "Auto" (preference order) or a specific camera by name.
+            cv.Optional(CONF_SELECT): select_control(),
         }
     ).extend(cv.COMPONENT_SCHEMA),
     _validate,
@@ -71,3 +75,6 @@ async def to_code(config):
     if CONF_CAMERA in config:
         sens = await text_sensor.new_text_sensor(config[CONF_CAMERA])
         cg.add(var.set_camera_text_sensor(sens))
+    if CONF_SELECT in config:
+        labels = ["Auto"] + [cam[CONF_NAME] for cam in config[CONF_CAMERAS]]
+        await new_select_control(config[CONF_SELECT], var, "set_selection", labels, 0)

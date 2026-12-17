@@ -28,8 +28,18 @@ void CameraSwitch::add_camera(const char *name, video::RadiometricSource *source
   this->names_.push_back(name);
 }
 
+void CameraSwitch::set_selection(size_t index) {
+  const int f = (index == 0 || index > this->names_.size()) ? NO_CAMERA : static_cast<int>(index - 1);
+  if (f != this->forced_.exchange(f)) {
+    ESP_LOGI(TAG, "Selection: %s", f >= 0 ? this->names_[f] : "Auto");
+    this->published_ = false;
+  }
+}
+
 void CameraSwitch::dump_config() {
-  ESP_LOGCONFIG(TAG, "Camera switch (the first camera sending frames within %u ms):",
+  const int forced = this->forced_.load();
+  ESP_LOGCONFIG(TAG, "Camera switch (selection: %s, timeout %u ms):",
+                forced >= 0 && static_cast<size_t>(forced) < this->names_.size() ? this->names_[forced] : "Auto",
                 static_cast<unsigned>(this->timeout_ms_));
   const int active = this->active_.load();
   for (size_t i = 0; i < this->names_.size(); i++)
@@ -95,16 +105,21 @@ void CameraSwitch::loop() {
     seen[i] = this->seen_[i].load();
   }
   const int before = this->active_.load();
-  const int now_active = choose_camera(last, seen, n, now, this->timeout_ms_, before);
+  const int forced = this->forced_.load();
+  const int now_active = choose_camera(last, seen, n, now, this->timeout_ms_, before, forced);
   if (now_active != before) {
     ESP_LOGI(TAG, "Camera: %s -> %s", before >= 0 ? this->names_[before] : "none",
              now_active >= 0 ? this->names_[now_active] : "none");
     this->active_.store(now_active);
   }
-  // Whether any camera is sending right now, for the text sensor.
+  // Whether the chosen camera (or any camera in Auto mode) is sending right now.
   bool sending = false;
-  for (size_t i = 0; i < n; i++)
-    sending |= seen[i] && now - last[i] <= this->timeout_ms_;
+  if (forced >= 0 && static_cast<size_t>(forced) < n) {
+    sending = seen[forced] && now - last[forced] <= this->timeout_ms_;
+  } else {
+    for (size_t i = 0; i < n; i++)
+      sending |= seen[i] && now - last[i] <= this->timeout_ms_;
+  }
 #ifdef USE_TEXT_SENSOR
   if (this->camera_sensor_ != nullptr) {
     const std::string text = !sending ? std::string("None") : std::string(this->names_[now_active]);
