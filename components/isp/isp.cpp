@@ -118,6 +118,10 @@ void Isp::dump_config() {
 #endif
 #ifdef USE_SENSOR
   LOG_SENSOR("  ", "Primary Spot Temperature", this->primary_spot_sensor_);
+  LOG_SENSOR("  ", "Tracked Spot Temperature", this->tracked_spot_sensor_);
+#endif
+#ifdef USE_BINARY_SENSOR
+  LOG_BINARY_SENSOR("  ", "Tracked Spot Valid", this->tracked_spot_valid_sensor_);
 #endif
 #ifndef USE_ISP_PPA
   if (this->scaler_ == Scaler::PPA)
@@ -290,6 +294,29 @@ void Isp::spots_changed_() {
   this->request_refresh();
 }
 
+void Isp::set_tracked_spot(float x_percent, float y_percent, bool valid, const std::string &material) {
+  const uint32_t now = millis();
+  const uint8_t mat = material.empty() ? this->tracked_default_material_ : material_index(material);
+  {
+    std::lock_guard<std::mutex> lock(this->mutex_);
+    this->tracked_.valid = valid;
+    this->tracked_.x = clamp01(x_percent / 100.0f);
+    this->tracked_.y = clamp01(y_percent / 100.0f);
+    this->tracked_.material = mat;
+    this->tracked_.set_ms = now;
+    if (valid)
+      this->refresh_ = true;
+  }
+  this->tracked_set_ms_atom_.store(now);
+  this->tracked_valid_atom_.store(valid);
+  if (!valid) {
+    this->tracked_temp_.store(NAN);
+    this->last_tracked_pub_ms_ = 0;
+  } else {
+    this->wake_();
+  }
+}
+
 void Isp::on_radiometric_frame(const video::RadiometricFrame &frame) {
   if (this->task_ == nullptr)
     return;
@@ -314,6 +341,7 @@ void Isp::task_loop_() {
     std::array<Spot, MAX_SPOTS> spots;
     uint8_t spot_count;
     uint8_t primary_spot;
+    TrackedSpot tracked;
     bool refresh = false;
     {
       std::lock_guard<std::mutex> lock(this->mutex_);
@@ -337,6 +365,7 @@ void Isp::task_loop_() {
       spots = this->spots_;
       spot_count = this->spot_count_;
       primary_spot = this->primary_spot_;
+      tracked = this->tracked_;
       if (f.width > 0 && f.height > 0)
         this->aspect_ = rotation_swaps(this->opt_.rotate) ? static_cast<float>(f.height) / f.width
                                                           : static_cast<float>(f.width) / f.height;
@@ -356,7 +385,7 @@ void Isp::task_loop_() {
       this->have_last_ts_ = true;
     }
     const uint32_t t0 = millis();
-    this->process_(f, o, scaler, spots.data(), spot_count, primary_spot, refresh);
+    this->process_(f, o, scaler, spots.data(), spot_count, primary_spot, tracked, refresh);
     // Rest as long as the frame took, at least a tick, before the next one:
     // the ISP then takes at most half a core whatever its settings. Frames
     // arriving faster than it can process them were dropping already; without
@@ -370,7 +399,7 @@ void Isp::task_loop_() {
 }
 
 void Isp::process_(const video::RadiometricFrame &frame, const Options &opt, Scaler scaler, const Spot *spots,
-                   uint8_t spot_count, uint8_t primary_spot, bool refresh) {
+                   uint8_t spot_count, uint8_t primary_spot, const TrackedSpot &tracked, bool refresh) {
   // A rotated frame is turned (with its mirroring) into a frame of its own
   // first; everything below then works on the picture as shown, so spots and
   // marks land where they are seen. Unrotated frames are mirrored on the way.
@@ -479,6 +508,15 @@ void Isp::process_(const video::RadiometricFrame &frame, const Options &opt, Sca
   this->primary_temp_.store(primary_v);
   if (std::isfinite(primary_v))
     this->primary_temp_ms_.store(millis());
+  float tracked_v = NAN;
+  if (tracked.valid && (millis() - tracked.set_ms <= this->tracked_timeout_ms_)) {
+    const uint8_t m = tracked.material < MATERIAL_COUNT ? tracked.material : 0;
+    tracked_v = correct_emissivity(spot_value(temps, in_w, in_h, o, tracked.x, tracked.y), frame.emissivity,
+                                   MATERIALS[m].emissivity, frame.reflected);
+  }
+  this->tracked_temp_.store(tracked_v);
+  if (std::isfinite(tracked_v))
+    this->tracked_temp_ms_.store(millis());
   this->sinks_.deliver(out, [](video::ImageSink *sk, const video::ImageFrame &fr) { sk->on_image_frame(fr); });
   const uint32_t t3 = micros();
   this->frames_++;
@@ -582,6 +620,47 @@ void Isp::loop() {
       this->primary_spot_sensor_->publish_state(t);
       this->last_primary_published_ = t;
       this->primary_published_ = true;
+    }
+  }
+#endif
+#if defined(USE_SENSOR) || defined(USE_BINARY_SENSOR)
+  {
+    bool has_tracked = false;
+#ifdef USE_SENSOR
+    has_tracked = has_tracked || (this->tracked_spot_sensor_ != nullptr);
+#endif
+#ifdef USE_BINARY_SENSOR
+    has_tracked = has_tracked || (this->tracked_spot_valid_sensor_ != nullptr);
+#endif
+    if (has_tracked) {
+      const bool coord_fresh =
+          this->tracked_valid_atom_.load() && (now - this->tracked_set_ms_atom_.load() <= this->tracked_timeout_ms_);
+      float t = coord_fresh ? this->tracked_temp_.load() : NAN;
+      if (std::isfinite(t) && now - this->tracked_temp_ms_.load() > 15000)
+        t = NAN;
+      const bool is_valid = coord_fresh && std::isfinite(t);
+      const bool valid_changed = !this->tracked_valid_published_ || is_valid != this->last_tracked_valid_published_;
+      if (valid_changed) {
+        this->last_tracked_valid_published_ = is_valid;
+        this->tracked_valid_published_ = true;
+#ifdef USE_BINARY_SENSOR
+        if (this->tracked_spot_valid_sensor_ != nullptr)
+          this->tracked_spot_valid_sensor_->publish_state(is_valid);
+#endif
+      }
+#ifdef USE_SENSOR
+      if (this->tracked_spot_sensor_ != nullptr &&
+          (!this->tracked_published_ || valid_changed || this->last_tracked_pub_ms_ == 0 ||
+           now - this->last_tracked_pub_ms_ >= 1000)) {
+        this->last_tracked_pub_ms_ = now;
+        const bool both_nan = std::isnan(t) && std::isnan(this->last_tracked_published_);
+        if (!this->tracked_published_ || (!both_nan && t != this->last_tracked_published_)) {
+          this->tracked_spot_sensor_->publish_state(t);
+          this->last_tracked_published_ = t;
+          this->tracked_published_ = true;
+        }
+      }
+#endif
     }
   }
 #endif

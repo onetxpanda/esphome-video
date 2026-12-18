@@ -16,6 +16,9 @@
 
 #include "esphome/core/component.h"
 #include "esphome/core/preferences.h"
+#ifdef USE_BINARY_SENSOR
+#include "esphome/components/binary_sensor/binary_sensor.h"
+#endif
 #ifdef USE_SENSOR
 #include "esphome/components/sensor/sensor.h"
 #endif
@@ -107,13 +110,31 @@ class Isp : public Component,
 #ifdef USE_SENSOR
   // Emissivity-corrected temperature of the designated primary spot (NaN if none).
   void set_primary_spot_sensor(sensor::Sensor *s) { this->primary_spot_sensor_ = s; }
+  // Emissivity-corrected temperature of the dynamic tracked spot (NaN if invalid/stale).
+  void set_tracked_spot_sensor(sensor::Sensor *s) { this->tracked_spot_sensor_ = s; }
 #endif
+#ifdef USE_BINARY_SENSOR
+  void set_tracked_spot_valid_sensor(binary_sensor::BinarySensor *s) { this->tracked_spot_valid_sensor_ = s; }
+#endif
+  void set_tracked_spot_default_material(const std::string &material) {
+    this->tracked_default_material_ = material_index(material);
+  }
+  void set_tracked_spot_timeout_ms(uint32_t ms) { this->tracked_timeout_ms_ = ms; }
+  // Update or clear the dynamic tracked spot (x/y in 0..100% of the output image).
+  // Volatile (not saved to NVS); expires automatically after tracked_timeout_ms_.
+  void set_tracked_spot(float x_percent, float y_percent, bool valid, const std::string &material = "");
 
  protected:
+  struct TrackedSpot {
+    bool valid{false};
+    float x{0.5f}, y{0.5f};
+    uint8_t material{0};
+    uint32_t set_ms{0};
+  };
   static void task_entry_(void *arg);
   void task_loop_();
   void process_(const video::RadiometricFrame &in, const Options &o, Scaler scaler, const Spot *spots,
-                uint8_t spot_count, uint8_t primary_spot, bool refresh);
+                uint8_t spot_count, uint8_t primary_spot, const TrackedSpot &tracked, bool refresh);
   void wake_();  // the ISP task
   bool render_ppa_(const Options &o, video::ImageFrame &out);
 
@@ -139,11 +160,27 @@ class Isp : public Component,
   uint32_t last_primary_pub_ms_{0};
   bool primary_published_{false};
   float last_primary_published_{NAN};
+  TrackedSpot tracked_{};
+  uint8_t tracked_default_material_{0};
+  uint32_t tracked_timeout_ms_{60000};
+  std::atomic<bool> tracked_valid_atom_{false};
+  std::atomic<uint32_t> tracked_set_ms_atom_{0};
+  std::atomic<float> tracked_temp_{NAN};
+  std::atomic<uint32_t> tracked_temp_ms_{0};
+  uint32_t last_tracked_pub_ms_{0};
+  bool tracked_published_{false};
+  float last_tracked_published_{NAN};
+  bool tracked_valid_published_{false};
+  bool last_tracked_valid_published_{false};
 #ifdef USE_TEXT_SENSOR
   text_sensor::TextSensor *spots_sensor_{nullptr};
 #endif
 #ifdef USE_SENSOR
   sensor::Sensor *primary_spot_sensor_{nullptr};
+  sensor::Sensor *tracked_spot_sensor_{nullptr};
+#endif
+#ifdef USE_BINARY_SENSOR
+  binary_sensor::BinarySensor *tracked_spot_valid_sensor_{nullptr};
 #endif
   std::atomic<uint8_t> palette_{static_cast<uint8_t>(Palette::IRONBOW)};
   uint8_t palette_applied_{0xFF};  // ISP task only

@@ -3,7 +3,7 @@ palette, mirroring, upscaling and output pixel format. Output is an image
 source (for an overlay, encoder or camera)."""
 
 import esphome.codegen as cg
-from esphome.components import sensor, text_sensor
+from esphome.components import binary_sensor, sensor, text_sensor
 from esphome.components.esp32 import get_esp32_variant, include_builtin_idf_component
 from esphome.components.esp32.const import VARIANT_ESP32P4
 from esphome.components.video_controls import (
@@ -39,7 +39,7 @@ from esphome.helpers import fnv1_hash
 CODEOWNERS = ["@onetxpanda"]
 MULTI_CONF = True  # e.g. one chain per camera
 DEPENDENCIES = ["esp32"]
-AUTO_LOAD = ["video_core", "video_controls", "sensor", "text_sensor"]
+AUTO_LOAD = ["video_core", "video_controls", "binary_sensor", "sensor", "text_sensor"]
 
 CONF_SCALE = "scale"
 CONF_FIT = "fit"
@@ -58,6 +58,10 @@ CONF_DETAIL = "detail"
 CONF_CLEAR_SPOTS = "clear_spots"
 CONF_SPOTS = "spots"
 CONF_PRIMARY_SPOT_TEMPERATURE = "primary_spot_temperature"
+CONF_TRACKED_SPOT_TEMPERATURE = "tracked_spot_temperature"
+CONF_TRACKED_SPOT_VALID = "tracked_spot_valid"
+CONF_TRACKED_SPOT_MATERIAL = "tracked_spot_material"
+CONF_TRACKED_SPOT_TIMEOUT = "tracked_spot_timeout"
 
 FORMATS = {"RGB565_LE": "RGB565_LE", "RGB565_BE": "RGB565_BE", "RGB888": "RGB888", "GRAY8": "GRAY8"}
 # Older names, kept working.
@@ -93,7 +97,13 @@ def _palette(value):
 
 
 CONFIG_SCHEMA = cv.All(
-    inherit_device_id("controls.*", "spots", "primary_spot_temperature"),
+    inherit_device_id(
+        "controls.*",
+        "spots",
+        "primary_spot_temperature",
+        "tracked_spot_temperature",
+        "tracked_spot_valid",
+    ),
     cv.Schema(
         {
             cv.GenerateID(): cv.declare_id(Isp),
@@ -157,6 +167,16 @@ CONFIG_SCHEMA = cv.All(
                 device_class=DEVICE_CLASS_TEMPERATURE,
                 state_class=STATE_CLASS_MEASUREMENT,
             ),
+            # Dynamic tracked spot (e.g., driven by an external detector's bounding-box center).
+            cv.Optional(CONF_TRACKED_SPOT_TEMPERATURE): sensor.sensor_schema(
+                unit_of_measurement=UNIT_CELSIUS,
+                accuracy_decimals=1,
+                device_class=DEVICE_CLASS_TEMPERATURE,
+                state_class=STATE_CLASS_MEASUREMENT,
+            ),
+            cv.Optional(CONF_TRACKED_SPOT_VALID): binary_sensor.binary_sensor_schema(),
+            cv.Optional(CONF_TRACKED_SPOT_MATERIAL, default="default"): cv.string,
+            cv.Optional(CONF_TRACKED_SPOT_TIMEOUT, default="60s"): cv.positive_time_period_milliseconds,
             cv.Optional(CONF_LOG_TIMING, default=False): cv.boolean,
         }
     ).extend(cv.COMPONENT_SCHEMA),
@@ -227,3 +247,11 @@ async def to_code(config):
     if CONF_PRIMARY_SPOT_TEMPERATURE in config:
         sens = await sensor.new_sensor(config[CONF_PRIMARY_SPOT_TEMPERATURE])
         cg.add(var.set_primary_spot_sensor(sens))
+    if CONF_TRACKED_SPOT_TEMPERATURE in config:
+        sens = await sensor.new_sensor(config[CONF_TRACKED_SPOT_TEMPERATURE])
+        cg.add(var.set_tracked_spot_sensor(sens))
+    if CONF_TRACKED_SPOT_VALID in config:
+        bsens = await binary_sensor.new_binary_sensor(config[CONF_TRACKED_SPOT_VALID])
+        cg.add(var.set_tracked_spot_valid_sensor(bsens))
+    cg.add(var.set_tracked_spot_default_material(config[CONF_TRACKED_SPOT_MATERIAL]))
+    cg.add(var.set_tracked_spot_timeout_ms(config[CONF_TRACKED_SPOT_TIMEOUT]))
