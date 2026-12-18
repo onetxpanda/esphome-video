@@ -99,6 +99,7 @@ class Isp : public Component,
   void toggle_spot(float x_percent, float y_percent, const std::string &material);
   // Spots are numbered from 1, in the order placed.
   void set_spot_material(int spot, const std::string &material);
+  void set_spot_visible(int spot, bool visible);  // 1..N; false hides reticle from video overlay
   void set_primary_spot(int spot);    // 1..N toggles/selects primary spot; 0 clears
   void set_reference_spot(int spot);  // 1..N toggles/selects reference spot; 0 clears
   void remove_spot(int spot);

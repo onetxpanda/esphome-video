@@ -148,14 +148,22 @@ float correct_emissivity(float t, float e_source, float e, float reflected) {
 
 std::string format_spots(const Spot *spots, uint8_t count, uint8_t primary_spot, uint8_t reference_spot) {
   std::string s;
-  char buf[56];
+  char buf[64];
   for (uint8_t i = 0; i < count; i++) {
     const uint8_t m = spots[i].material < MATERIAL_COUNT ? spots[i].material : 0;
     const bool is_primary = primary_spot > 0 && static_cast<uint8_t>(i + 1) == primary_spot;
     const bool is_ref = reference_spot > 0 && static_cast<uint8_t>(i + 1) == reference_spot;
-    const char *flags = is_ref ? (is_primary ? ",1,1" : ",0,1") : (is_primary ? ",1" : "");
+    const bool is_hidden = spot_hidden(spots[i]);
+    char flags[8] = "";
+    if (is_hidden) {
+      std::snprintf(flags, sizeof(flags), ",%u,%u,1", is_primary ? 1u : 0u, is_ref ? 1u : 0u);
+    } else if (is_ref) {
+      std::snprintf(flags, sizeof(flags), ",%u,1", is_primary ? 1u : 0u);
+    } else if (is_primary) {
+      std::snprintf(flags, sizeof(flags), ",1");
+    }
     std::snprintf(buf, sizeof(buf), "%s%.1f,%.1f,%s,%u%s", i ? ";" : "", spots[i].x * 100.0f, spots[i].y * 100.0f,
-                  MATERIALS[m].key, spots[i].color, flags);
+                  MATERIALS[m].key, spot_color(spots[i]), flags);
     s += buf;
   }
   return s;

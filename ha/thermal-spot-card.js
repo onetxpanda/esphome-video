@@ -69,6 +69,7 @@ const CSS = `
   button:disabled { opacity: .5; cursor: default; }
   button.primary.active { border-color: var(--primary-color); color: var(--primary-color); font-weight: 500; }
   button.reference.active { border-color: var(--accent-color, #ff9800); color: var(--accent-color, #ff9800); font-weight: 500; }
+  button.vis.hidden { opacity: .6; border-style: dashed; }
   .swatch { flex: none; width: 22px; height: 22px; box-sizing: border-box; border-radius: 50%;
     border: 2px solid #000; }
   .list { padding-bottom: 8px; }
@@ -80,7 +81,7 @@ const CSS = `
 function parseSpots(text) {
   if (!text || text === 'unknown' || text === 'unavailable') return [];
   return text.split(';').filter(Boolean).map((part) => {
-    const [x, y, material, color, primary, reference] = part.split(',');
+    const [x, y, material, color, primary, reference, hidden] = part.split(',');
     return {
       x: parseFloat(x),
       y: parseFloat(y),
@@ -88,6 +89,7 @@ function parseSpots(text) {
       color: parseInt(color, 10),
       primary: primary === '1',
       reference: reference === '1',
+      hidden: hidden === '1',
     };
   }).filter((s) => Number.isFinite(s.x) && Number.isFinite(s.y));
 }
@@ -117,6 +119,7 @@ class ThermalSpotCard extends HTMLElement {
       clear: action('clear_action', 'thermal_clear_spots'),
       primary: action('primary_action', 'thermal_primary_spot'),
       reference: action('reference_action', 'thermal_reference_spot'),
+      visible: action('visible_action', 'thermal_spot_visible'),
     };
     this._primaryLabel = config.primary_label || 'Floor';
     this._referenceLabel = config.reference_label || '';
@@ -276,6 +279,11 @@ class ThermalSpotCard extends HTMLElement {
       pri.textContent = `${s.primary ? '★' : '☆'} ${this._primaryLabel}`;
       pri.title = s.primary ? `Unset as ${this._primaryLabel} sensor` : `Use this spot as ${this._primaryLabel} sensor`;
       pri.addEventListener('click', () => this._call('primary', { spot: i + 1 }));
+      const vis = document.createElement('button');
+      vis.className = s.hidden ? 'vis hidden' : 'vis';
+      vis.textContent = s.hidden ? 'Hidden' : 'Shown';
+      vis.title = s.hidden ? 'Draw reticle on video' : 'Hide reticle from video (still measures temperature)';
+      vis.addEventListener('click', () => this._call('visible', { spot: i + 1, visible: s.hidden }));
       const del = document.createElement('button');
       del.textContent = 'Remove';
       del.addEventListener('click', () => this._call('remove', { spot: i + 1 }));
@@ -285,9 +293,9 @@ class ThermalSpotCard extends HTMLElement {
         ref.textContent = `${s.reference ? '★' : '☆'} ${this._referenceLabel}`;
         ref.title = s.reference ? `Unset as ${this._referenceLabel} sensor` : `Use this spot as ${this._referenceLabel} sensor`;
         ref.addEventListener('click', () => this._call('reference', { spot: i + 1 }));
-        row.append(swatch, sel, pri, ref, del);
+        row.append(swatch, sel, pri, ref, vis, del);
       } else {
-        row.append(swatch, sel, pri, del);
+        row.append(swatch, sel, pri, vis, del);
       }
       return row;
     }));

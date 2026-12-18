@@ -90,13 +90,16 @@ Point map_point(const Options &o, uint16_t in_w, uint16_t in_h, float x, float y
 // Spot meters: points placed on the output image as it is shown (after
 // mirroring), in fractions of its width and height from the top left (0..1).
 static constexpr uint8_t MAX_SPOTS = 8;
+static constexpr uint8_t SPOT_HIDDEN_BIT = 0x80;
+static constexpr uint8_t SPOT_COLOR_MASK = 0x7F;
 struct Spot {
   float x{0.5f}, y{0.5f};
   uint8_t material{0};  // index into MATERIALS
-  // 0..MAX_SPOTS-1, different for each spot and kept while it exists: tells
-  // spots apart (an overlay draws each in its own colour).
+  // Low 7 bits: 0..MAX_SPOTS-1 colour index. Bit 7 (SPOT_HIDDEN_BIT): omit from video overlay.
   uint8_t color{0};
 };
+inline bool spot_hidden(const Spot &s) { return (s.color & SPOT_HIDDEN_BIT) != 0; }
+inline uint8_t spot_color(const Spot &s) { return static_cast<uint8_t>(s.color & SPOT_COLOR_MASK); }
 
 // Surfaces a spot can be set to, with their emissivity (long-wave infrared,
 // typical values; a real surface varies with finish and angle). The first,

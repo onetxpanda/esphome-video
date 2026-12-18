@@ -242,6 +242,17 @@ void Isp::set_spot_material(int spot, const std::string &material) {
   this->spots_changed_();
 }
 
+void Isp::set_spot_visible(int spot, bool visible) {
+  {
+    std::lock_guard<std::mutex> lock(this->mutex_);
+    if (spot < 1 || spot > this->spot_count_)
+      return;
+    uint8_t &c = this->spots_[spot - 1].color;
+    c = visible ? static_cast<uint8_t>(c & SPOT_COLOR_MASK) : static_cast<uint8_t>(c | SPOT_HIDDEN_BIT);
+  }
+  this->spots_changed_();
+}
+
 void Isp::set_primary_spot(int spot) {
   {
     std::lock_guard<std::mutex> lock(this->mutex_);
@@ -558,8 +569,10 @@ void Isp::process_(const video::RadiometricFrame &frame, const Options &opt, Sca
       primary_v = v;
     if (reference_spot > 0 && static_cast<uint8_t>(i + 1) == reference_spot)
       reference_v = v;
-    out.annotations.add(
-        {static_cast<float>(p.x), static_cast<float>(p.y), v, video::AnnotationKind::SPOT, spots[i].color});
+    if (!spot_hidden(spots[i])) {
+      out.annotations.add(
+          {static_cast<float>(p.x), static_cast<float>(p.y), v, video::AnnotationKind::SPOT, spot_color(spots[i])});
+    }
   }
   this->primary_temp_.store(primary_v);
   if (std::isfinite(primary_v))
