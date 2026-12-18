@@ -300,8 +300,8 @@ void Isp::set_tracked_spot(float x_percent, float y_percent, bool valid, const s
   {
     std::lock_guard<std::mutex> lock(this->mutex_);
     this->tracked_.valid = valid;
-    this->tracked_.x = clamp01(x_percent / 100.0f);
-    this->tracked_.y = clamp01(y_percent / 100.0f);
+    this->tracked_.x = std::min(std::max(x_percent / 100.0f, 0.0f), 1.0f);
+    this->tracked_.y = std::min(std::max(y_percent / 100.0f, 0.0f), 1.0f);
     this->tracked_.material = mat;
     this->tracked_.set_ms = now;
     if (valid)
