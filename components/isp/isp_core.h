@@ -120,10 +120,10 @@ uint8_t material_index(const std::string &name);
 // temperature is unknown.
 float correct_emissivity(float t, float e_source, float e, float reflected);
 
-// The spot list as text for a text sensor: "x,y,material,color[,1];..." with x
-// and y in percent (one decimal), the material's key, the colour index, and an
-// optional ",1" on the designated primary spot (1-based `primary_spot`, 0 = none).
-std::string format_spots(const Spot *spots, uint8_t count, uint8_t primary_spot = 0);
+// The spot list as text for a text sensor: "x,y,material,color[,primary[,reference]];..."
+// with x and y in percent (one decimal), the material's key, the colour index,
+// optional ",1" on the primary spot, and optional ",0,1" / ",1,1" on the reference spot.
+std::string format_spots(const Spot *spots, uint8_t count, uint8_t primary_spot = 0, uint8_t reference_spot = 0);
 // How close to a spot a toggle removes it, as a fraction of the image
 // height: about the reach of an overlay's reticle (28 px of 480).
 static constexpr float SPOT_HIT_RADIUS = 0.06f;

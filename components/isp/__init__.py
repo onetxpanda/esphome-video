@@ -58,6 +58,7 @@ CONF_DETAIL = "detail"
 CONF_CLEAR_SPOTS = "clear_spots"
 CONF_SPOTS = "spots"
 CONF_PRIMARY_SPOT_TEMPERATURE = "primary_spot_temperature"
+CONF_REFERENCE_SPOT_TEMPERATURE = "reference_spot_temperature"
 CONF_TRACKED_SPOT_TEMPERATURE = "tracked_spot_temperature"
 CONF_TRACKED_SPOT_VALID = "tracked_spot_valid"
 CONF_TRACKED_SPOT_MATERIAL = "tracked_spot_material"
@@ -105,6 +106,7 @@ CONFIG_SCHEMA = cv.All(
         "controls.*",
         "spots",
         "primary_spot_temperature",
+        "reference_spot_temperature",
         "tracked_spot_temperature",
         "tracked_spot_valid",
     ),
@@ -166,6 +168,13 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_SPOTS): text_sensor.text_sensor_schema(),
             # Temperature sensor for the designated primary spot (emissivity-corrected).
             cv.Optional(CONF_PRIMARY_SPOT_TEMPERATURE): sensor.sensor_schema(
+                unit_of_measurement=UNIT_CELSIUS,
+                accuracy_decimals=1,
+                device_class=DEVICE_CLASS_TEMPERATURE,
+                state_class=STATE_CLASS_MEASUREMENT,
+            ),
+            # Temperature sensor for the designated reference spot (emissivity-corrected).
+            cv.Optional(CONF_REFERENCE_SPOT_TEMPERATURE): sensor.sensor_schema(
                 unit_of_measurement=UNIT_CELSIUS,
                 accuracy_decimals=1,
                 device_class=DEVICE_CLASS_TEMPERATURE,
@@ -269,6 +278,9 @@ async def to_code(config):
     if CONF_PRIMARY_SPOT_TEMPERATURE in config:
         sens = await sensor.new_sensor(config[CONF_PRIMARY_SPOT_TEMPERATURE])
         cg.add(var.set_primary_spot_sensor(sens))
+    if CONF_REFERENCE_SPOT_TEMPERATURE in config:
+        sens = await sensor.new_sensor(config[CONF_REFERENCE_SPOT_TEMPERATURE])
+        cg.add(var.set_reference_spot_sensor(sens))
     if CONF_TRACKED_SPOT_TEMPERATURE in config:
         sens = await sensor.new_sensor(config[CONF_TRACKED_SPOT_TEMPERATURE])
         cg.add(var.set_tracked_spot_sensor(sens))

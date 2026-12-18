@@ -68,6 +68,7 @@ const CSS = `
     background: none; border: 1px solid var(--divider-color); border-radius: 4px; }
   button:disabled { opacity: .5; cursor: default; }
   button.primary.active { border-color: var(--primary-color); color: var(--primary-color); font-weight: 500; }
+  button.reference.active { border-color: var(--accent-color, #ff9800); color: var(--accent-color, #ff9800); font-weight: 500; }
   .swatch { flex: none; width: 22px; height: 22px; box-sizing: border-box; border-radius: 50%;
     border: 2px solid #000; }
   .list { padding-bottom: 8px; }
@@ -79,13 +80,14 @@ const CSS = `
 function parseSpots(text) {
   if (!text || text === 'unknown' || text === 'unavailable') return [];
   return text.split(';').filter(Boolean).map((part) => {
-    const [x, y, material, color, primary] = part.split(',');
+    const [x, y, material, color, primary, reference] = part.split(',');
     return {
       x: parseFloat(x),
       y: parseFloat(y),
       material: material || 'default',
       color: parseInt(color, 10),
       primary: primary === '1',
+      reference: reference === '1',
     };
   }).filter((s) => Number.isFinite(s.x) && Number.isFinite(s.y));
 }
@@ -114,8 +116,10 @@ class ThermalSpotCard extends HTMLElement {
       remove: action('remove_action', 'thermal_remove_spot'),
       clear: action('clear_action', 'thermal_clear_spots'),
       primary: action('primary_action', 'thermal_primary_spot'),
+      reference: action('reference_action', 'thermal_reference_spot'),
     };
     this._primaryLabel = config.primary_label || 'Floor';
+    this._referenceLabel = config.reference_label || '';
   }
 
   set hass(hass) {
@@ -275,7 +279,16 @@ class ThermalSpotCard extends HTMLElement {
       const del = document.createElement('button');
       del.textContent = 'Remove';
       del.addEventListener('click', () => this._call('remove', { spot: i + 1 }));
-      row.append(swatch, sel, pri, del);
+      if (this._referenceLabel) {
+        const ref = document.createElement('button');
+        ref.className = s.reference ? 'reference active' : 'reference';
+        ref.textContent = `${s.reference ? '★' : '☆'} ${this._referenceLabel}`;
+        ref.title = s.reference ? `Unset as ${this._referenceLabel} sensor` : `Use this spot as ${this._referenceLabel} sensor`;
+        ref.addEventListener('click', () => this._call('reference', { spot: i + 1 }));
+        row.append(swatch, sel, pri, ref, del);
+      } else {
+        row.append(swatch, sel, pri, del);
+      }
       return row;
     }));
     this._empty.hidden = this._spots.length > 0;

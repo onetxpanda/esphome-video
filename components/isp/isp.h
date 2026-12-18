@@ -99,7 +99,8 @@ class Isp : public Component,
   void toggle_spot(float x_percent, float y_percent, const std::string &material);
   // Spots are numbered from 1, in the order placed.
   void set_spot_material(int spot, const std::string &material);
-  void set_primary_spot(int spot);  // 1..N toggles/selects primary spot; 0 clears
+  void set_primary_spot(int spot);    // 1..N toggles/selects primary spot; 0 clears
+  void set_reference_spot(int spot);  // 1..N toggles/selects reference spot; 0 clears
   void remove_spot(int spot);
   void clear_spots();
   void set_spots_key(uint32_t key) { this->spots_key_ = key; }
@@ -110,6 +111,8 @@ class Isp : public Component,
 #ifdef USE_SENSOR
   // Emissivity-corrected temperature of the designated primary spot (NaN if none).
   void set_primary_spot_sensor(sensor::Sensor *s) { this->primary_spot_sensor_ = s; }
+  // Emissivity-corrected temperature of the designated reference spot (NaN if none).
+  void set_reference_spot_sensor(sensor::Sensor *s) { this->reference_spot_sensor_ = s; }
   // Emissivity-corrected temperature of the dynamic tracked spot (NaN if invalid/stale).
   void set_tracked_spot_sensor(sensor::Sensor *s) { this->tracked_spot_sensor_ = s; }
   // Read-only fixed-coordinate spot sensor (x/y in 0..100% of output image).
@@ -136,7 +139,8 @@ class Isp : public Component,
   static void task_entry_(void *arg);
   void task_loop_();
   void process_(const video::RadiometricFrame &in, const Options &o, Scaler scaler, const Spot *spots,
-                uint8_t spot_count, uint8_t primary_spot, const TrackedSpot &tracked, bool refresh);
+                uint8_t spot_count, uint8_t primary_spot, uint8_t reference_spot, const TrackedSpot &tracked,
+                bool refresh);
   void wake_();  // the ISP task
   bool render_ppa_(const Options &o, video::ImageFrame &out);
 
@@ -148,6 +152,7 @@ class Isp : public Component,
   std::array<Spot, MAX_SPOTS> spots_{};
   uint8_t spot_count_{0};
   uint8_t primary_spot_{0};    // 0 = none, 1..spot_count_ = 1-based spot index
+  uint8_t reference_spot_{0};  // 0 = none, 1..spot_count_ = 1-based spot index
   float aspect_{4.0f / 3.0f};  // of the last frame (width / height), for toggle_spot
   struct SpotStore {
     uint8_t count;
@@ -157,11 +162,17 @@ class Isp : public Component,
   uint32_t spots_key_{0};
   ESPPreferenceObject spots_pref_;
   ESPPreferenceObject primary_spot_pref_;
+  ESPPreferenceObject reference_spot_pref_;
   std::atomic<float> primary_temp_{NAN};
   std::atomic<uint32_t> primary_temp_ms_{0};
   uint32_t last_primary_pub_ms_{0};
   bool primary_published_{false};
   float last_primary_published_{NAN};
+  std::atomic<float> reference_temp_{NAN};
+  std::atomic<uint32_t> reference_temp_ms_{0};
+  uint32_t last_reference_pub_ms_{0};
+  bool reference_published_{false};
+  float last_reference_published_{NAN};
   TrackedSpot tracked_{};
   uint8_t tracked_default_material_{0};
   uint32_t tracked_timeout_ms_{60000};
@@ -192,6 +203,7 @@ class Isp : public Component,
   FixedSpot fixed_spots_[MAX_FIXED_SPOTS]{};
   uint8_t fixed_spot_count_{0};
   sensor::Sensor *primary_spot_sensor_{nullptr};
+  sensor::Sensor *reference_spot_sensor_{nullptr};
   sensor::Sensor *tracked_spot_sensor_{nullptr};
 #endif
 #ifdef USE_BINARY_SENSOR
