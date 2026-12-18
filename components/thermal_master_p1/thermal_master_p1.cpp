@@ -299,6 +299,7 @@ void ThermalMasterP1::queue_init_() {
                                             }));
     } else {
       this->range_changing_ = false;
+      this->show_setting_(Setting::RANGE, range);
     }
     this->queue_after_start_();
   };
