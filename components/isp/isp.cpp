@@ -294,6 +294,18 @@ void Isp::spots_changed_() {
   this->request_refresh();
 }
 
+#ifdef USE_SENSOR
+void Isp::add_fixed_spot_sensor(sensor::Sensor *s, float x_percent, float y_percent, const std::string &material) {
+  if (this->fixed_spot_count_ >= MAX_FIXED_SPOTS || s == nullptr)
+    return;
+  FixedSpot &fs = this->fixed_spots_[this->fixed_spot_count_++];
+  fs.sensor = s;
+  fs.x = std::min(std::max(x_percent / 100.0f, 0.0f), 1.0f);
+  fs.y = std::min(std::max(y_percent / 100.0f, 0.0f), 1.0f);
+  fs.material = material.empty() ? 0 : material_index(material);
+}
+#endif
+
 void Isp::set_tracked_spot(float x_percent, float y_percent, bool valid, const std::string &material) {
   const uint32_t now = millis();
   const uint8_t mat = material.empty() ? this->tracked_default_material_ : material_index(material);
@@ -517,6 +529,17 @@ void Isp::process_(const video::RadiometricFrame &frame, const Options &opt, Sca
   this->tracked_temp_.store(tracked_v);
   if (std::isfinite(tracked_v))
     this->tracked_temp_ms_.store(millis());
+#ifdef USE_SENSOR
+  for (uint8_t i = 0; i < this->fixed_spot_count_; i++) {
+    FixedSpot &fs = this->fixed_spots_[i];
+    const uint8_t m = fs.material < MATERIAL_COUNT ? fs.material : 0;
+    const float fv = correct_emissivity(spot_value(temps, in_w, in_h, o, fs.x, fs.y), frame.emissivity,
+                                        MATERIALS[m].emissivity, frame.reflected);
+    fs.temp.store(fv);
+    if (std::isfinite(fv))
+      fs.temp_ms.store(millis());
+  }
+#endif
   this->sinks_.deliver(out, [](video::ImageSink *sk, const video::ImageFrame &fr) { sk->on_image_frame(fr); });
   const uint32_t t3 = micros();
   this->frames_++;
@@ -609,6 +632,23 @@ bool Isp::render_ppa_(const Options &o, video::ImageFrame &out) {
 void Isp::loop() {
   const uint32_t now = millis();
 #ifdef USE_SENSOR
+  for (uint8_t i = 0; i < this->fixed_spot_count_; i++) {
+    FixedSpot &fs = this->fixed_spots_[i];
+    if (fs.sensor == nullptr)
+      continue;
+    if (!fs.published || fs.last_pub_ms == 0 || now - fs.last_pub_ms >= 1000) {
+      fs.last_pub_ms = now;
+      float t = fs.temp.load();
+      if (std::isfinite(t) && now - fs.temp_ms.load() > 15000)
+        t = NAN;
+      const bool both_nan = std::isnan(t) && std::isnan(fs.last_published);
+      if (!fs.published || (!both_nan && t != fs.last_published)) {
+        fs.sensor->publish_state(t);
+        fs.last_published = t;
+        fs.published = true;
+      }
+    }
+  }
   if (this->primary_spot_sensor_ != nullptr &&
       (!this->primary_published_ || this->last_primary_pub_ms_ == 0 || now - this->last_primary_pub_ms_ >= 1000)) {
     this->last_primary_pub_ms_ = now;

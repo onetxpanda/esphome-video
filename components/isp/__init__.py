@@ -62,6 +62,10 @@ CONF_TRACKED_SPOT_TEMPERATURE = "tracked_spot_temperature"
 CONF_TRACKED_SPOT_VALID = "tracked_spot_valid"
 CONF_TRACKED_SPOT_MATERIAL = "tracked_spot_material"
 CONF_TRACKED_SPOT_TIMEOUT = "tracked_spot_timeout"
+CONF_FIXED_SPOTS = "fixed_spots"
+CONF_X = "x"
+CONF_Y = "y"
+CONF_MATERIAL = "material"
 
 FORMATS = {"RGB565_LE": "RGB565_LE", "RGB565_BE": "RGB565_BE", "RGB888": "RGB888", "GRAY8": "GRAY8"}
 # Older names, kept working.
@@ -177,6 +181,24 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_TRACKED_SPOT_VALID): binary_sensor.binary_sensor_schema(),
             cv.Optional(CONF_TRACKED_SPOT_MATERIAL, default="default"): cv.string,
             cv.Optional(CONF_TRACKED_SPOT_TIMEOUT, default="60s"): cv.positive_time_period_milliseconds,
+            # Fixed-coordinate read-only spot temperature sensors sampled directly from the radiometric frame.
+            cv.Optional(CONF_FIXED_SPOTS, default=[]): cv.All(
+                cv.ensure_list(
+                    sensor.sensor_schema(
+                        unit_of_measurement=UNIT_CELSIUS,
+                        accuracy_decimals=1,
+                        device_class=DEVICE_CLASS_TEMPERATURE,
+                        state_class=STATE_CLASS_MEASUREMENT,
+                    ).extend(
+                        {
+                            cv.Required(CONF_X): cv.float_range(min=0.0, max=100.0),
+                            cv.Required(CONF_Y): cv.float_range(min=0.0, max=100.0),
+                            cv.Optional(CONF_MATERIAL, default=""): cv.string,
+                        }
+                    )
+                ),
+                cv.Length(max=4),
+            ),
             cv.Optional(CONF_LOG_TIMING, default=False): cv.boolean,
         }
     ).extend(cv.COMPONENT_SCHEMA),
@@ -255,3 +277,6 @@ async def to_code(config):
         cg.add(var.set_tracked_spot_valid_sensor(bsens))
     cg.add(var.set_tracked_spot_default_material(config[CONF_TRACKED_SPOT_MATERIAL]))
     cg.add(var.set_tracked_spot_timeout_ms(config[CONF_TRACKED_SPOT_TIMEOUT]))
+    for fs in config[CONF_FIXED_SPOTS]:
+        fsens = await sensor.new_sensor(fs)
+        cg.add(var.add_fixed_spot_sensor(fsens, fs[CONF_X], fs[CONF_Y], fs[CONF_MATERIAL]))

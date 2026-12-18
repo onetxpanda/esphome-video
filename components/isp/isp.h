@@ -112,6 +112,8 @@ class Isp : public Component,
   void set_primary_spot_sensor(sensor::Sensor *s) { this->primary_spot_sensor_ = s; }
   // Emissivity-corrected temperature of the dynamic tracked spot (NaN if invalid/stale).
   void set_tracked_spot_sensor(sensor::Sensor *s) { this->tracked_spot_sensor_ = s; }
+  // Read-only fixed-coordinate spot sensor (x/y in 0..100% of output image).
+  void add_fixed_spot_sensor(sensor::Sensor *s, float x_percent, float y_percent, const std::string &material = "");
 #endif
 #ifdef USE_BINARY_SENSOR
   void set_tracked_spot_valid_sensor(binary_sensor::BinarySensor *s) { this->tracked_spot_valid_sensor_ = s; }
@@ -176,6 +178,19 @@ class Isp : public Component,
   text_sensor::TextSensor *spots_sensor_{nullptr};
 #endif
 #ifdef USE_SENSOR
+  static constexpr size_t MAX_FIXED_SPOTS = 4;
+  struct FixedSpot {
+    sensor::Sensor *sensor{nullptr};
+    float x{0.5f}, y{0.5f};
+    uint8_t material{0};
+    std::atomic<float> temp{NAN};
+    std::atomic<uint32_t> temp_ms{0};
+    uint32_t last_pub_ms{0};
+    bool published{false};
+    float last_published{NAN};
+  };
+  FixedSpot fixed_spots_[MAX_FIXED_SPOTS]{};
+  uint8_t fixed_spot_count_{0};
   sensor::Sensor *primary_spot_sensor_{nullptr};
   sensor::Sensor *tracked_spot_sensor_{nullptr};
 #endif
