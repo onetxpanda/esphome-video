@@ -8,8 +8,10 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <initializer_list>
 #include <memory>
 #include <mutex>
+#include <utility>
 
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -129,11 +131,20 @@ class Isp : public Component,
   // Update or clear the dynamic tracked spot (x/y in 0..100% of the output image).
   // Volatile (not saved to NVS); expires automatically after tracked_timeout_ms_.
   void set_tracked_spot(float x_percent, float y_percent, bool valid, const std::string &material = "");
+  // Update or clear the dynamic tracked region box (x1/y1/x2/y2 in 0..100%),
+  // inset on each side by `inset_percent` of the box's width/height (default 12.5%)
+  // and averaged over all non-excluded pixels inside the inset box.
+  void set_tracked_box(float x1_percent, float y1_percent, float x2_percent, float y2_percent, bool valid,
+                       float inset_percent = 12.5f, const std::string &material = "");
+  // Add a polygon exclusion zone (vertices in 0..100% of output image) ignored by region averaging.
+  void add_tracked_exclude_zone(std::initializer_list<std::pair<float, float>> pts_percent);
 
  protected:
   struct TrackedSpot {
     bool valid{false};
+    bool has_box{false};
     float x{0.5f}, y{0.5f};
+    float x1{0.0f}, y1{0.0f}, x2{0.0f}, y2{0.0f};
     uint8_t material{0};
     uint32_t set_ms{0};
   };
@@ -175,6 +186,8 @@ class Isp : public Component,
   bool reference_published_{false};
   float last_reference_published_{NAN};
   TrackedSpot tracked_{};
+  ExcludePoly tracked_excludes_[MAX_EXCLUDE_ZONES]{};
+  uint8_t tracked_exclude_count_{0};
   uint8_t tracked_default_material_{0};
   uint32_t tracked_timeout_ms_{60000};
   std::atomic<bool> tracked_valid_atom_{false};

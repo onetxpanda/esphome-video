@@ -361,6 +361,7 @@ void Isp::set_tracked_spot(float x_percent, float y_percent, bool valid, const s
   {
     std::lock_guard<std::mutex> lock(this->mutex_);
     this->tracked_.valid = valid;
+    this->tracked_.has_box = false;
     this->tracked_.x = std::min(std::max(x_percent / 100.0f, 0.0f), 1.0f);
     this->tracked_.y = std::min(std::max(y_percent / 100.0f, 0.0f), 1.0f);
     this->tracked_.material = mat;
@@ -375,6 +376,65 @@ void Isp::set_tracked_spot(float x_percent, float y_percent, bool valid, const s
     this->last_tracked_pub_ms_ = 0;
   } else {
     this->wake_();
+  }
+}
+
+void Isp::set_tracked_box(float x1_percent, float y1_percent, float x2_percent, float y2_percent, bool valid,
+                          float inset_percent, const std::string &material) {
+  const uint32_t now = millis();
+  const uint8_t mat = material.empty() ? this->tracked_default_material_ : material_index(material);
+  float bx1 = std::min(std::max(std::min(x1_percent, x2_percent) / 100.0f, 0.0f), 1.0f);
+  float bx2 = std::min(std::max(std::max(x1_percent, x2_percent) / 100.0f, 0.0f), 1.0f);
+  float by1 = std::min(std::max(std::min(y1_percent, y2_percent) / 100.0f, 0.0f), 1.0f);
+  float by2 = std::min(std::max(std::max(y1_percent, y2_percent) / 100.0f, 0.0f), 1.0f);
+  const float inset = std::min(std::max(inset_percent / 100.0f, 0.0f), 0.45f);
+  const float dx = (bx2 - bx1) * inset;
+  const float dy = (by2 - by1) * inset;
+  bx1 += dx;
+  bx2 -= dx;
+  by1 += dy;
+  by2 -= dy;
+  const bool ok = valid && (bx2 > bx1) && (by2 > by1);
+  {
+    std::lock_guard<std::mutex> lock(this->mutex_);
+    this->tracked_.valid = ok;
+    this->tracked_.has_box = true;
+    this->tracked_.x1 = bx1;
+    this->tracked_.y1 = by1;
+    this->tracked_.x2 = bx2;
+    this->tracked_.y2 = by2;
+    this->tracked_.x = (bx1 + bx2) * 0.5f;
+    this->tracked_.y = (by1 + by2) * 0.5f;
+    this->tracked_.material = mat;
+    this->tracked_.set_ms = now;
+    if (ok)
+      this->refresh_ = true;
+  }
+  this->tracked_set_ms_atom_.store(now);
+  this->tracked_valid_atom_.store(ok);
+  if (!ok) {
+    this->tracked_temp_.store(NAN);
+    this->last_tracked_pub_ms_ = 0;
+  } else {
+    this->wake_();
+  }
+}
+
+void Isp::add_tracked_exclude_zone(std::initializer_list<std::pair<float, float>> pts_percent) {
+  if (this->tracked_exclude_count_ >= MAX_EXCLUDE_ZONES || pts_percent.size() < 3)
+    return;
+  ExcludePoly &poly = this->tracked_excludes_[this->tracked_exclude_count_];
+  uint8_t n = 0;
+  for (const auto &pt : pts_percent) {
+    if (n >= MAX_EXCLUDE_VERTS)
+      break;
+    poly.x[n] = std::min(std::max(pt.first / 100.0f, 0.0f), 1.0f);
+    poly.y[n] = std::min(std::max(pt.second / 100.0f, 0.0f), 1.0f);
+    n++;
+  }
+  if (n >= 3) {
+    poly.count = n;
+    this->tracked_exclude_count_++;
   }
 }
 
@@ -583,8 +643,12 @@ void Isp::process_(const video::RadiometricFrame &frame, const Options &opt, Sca
   float tracked_v = NAN;
   if (tracked.valid && (millis() - tracked.set_ms <= this->tracked_timeout_ms_)) {
     const uint8_t m = tracked.material < MATERIAL_COUNT ? tracked.material : 0;
-    tracked_v = correct_emissivity(spot_value(temps, in_w, in_h, o, tracked.x, tracked.y), frame.emissivity,
-                                   MATERIALS[m].emissivity, frame.reflected);
+    const float raw_v =
+        tracked.has_box ? region_value(temps, in_w, in_h, o, tracked.x1, tracked.y1, tracked.x2, tracked.y2,
+                                       this->tracked_excludes_, this->tracked_exclude_count_)
+                        : spot_value(temps, in_w, in_h, o, tracked.x, tracked.y);
+    if (std::isfinite(raw_v))
+      tracked_v = correct_emissivity(raw_v, frame.emissivity, MATERIALS[m].emissivity, frame.reflected);
   }
   this->tracked_temp_.store(tracked_v);
   if (std::isfinite(tracked_v))

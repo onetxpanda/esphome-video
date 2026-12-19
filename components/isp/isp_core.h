@@ -146,6 +146,20 @@ Point spot_point(uint16_t out_w, uint16_t out_h, float fx, float fy);
 // image is upscaled.
 float spot_value(const float *in, uint16_t in_w, uint16_t in_h, const Options &o, float fx, float fy);
 
+// Polygon exclusion zone in normalized output-image coordinates (0..1).
+static constexpr uint8_t MAX_EXCLUDE_ZONES = 4;
+static constexpr uint8_t MAX_EXCLUDE_VERTS = 8;
+struct ExcludePoly {
+  float x[MAX_EXCLUDE_VERTS]{};
+  float y[MAX_EXCLUDE_VERTS]{};
+  uint8_t count{0};
+};
+bool point_in_poly(float x, float y, const ExcludePoly &p);
+// Mean input value over output-image box [x1, x2] x [y1, y2] (0..1), excluding
+// any pixels inside `excludes[0..exclude_count)`. Returns NAN if no valid pixels remain.
+float region_value(const float *in, uint16_t in_w, uint16_t in_h, const Options &o, float x1, float y1, float x2,
+                   float y2, const ExcludePoly *excludes = nullptr, uint8_t exclude_count = 0);
+
 class CpuIsp {
  public:
   void set_palette(const std::array<Rgb, 256> &palette);

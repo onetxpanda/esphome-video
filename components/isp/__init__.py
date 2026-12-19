@@ -63,6 +63,7 @@ CONF_TRACKED_SPOT_TEMPERATURE = "tracked_spot_temperature"
 CONF_TRACKED_SPOT_VALID = "tracked_spot_valid"
 CONF_TRACKED_SPOT_MATERIAL = "tracked_spot_material"
 CONF_TRACKED_SPOT_TIMEOUT = "tracked_spot_timeout"
+CONF_TRACKED_SPOT_EXCLUDE_ZONES = "tracked_spot_exclude_zones"
 CONF_FIXED_SPOTS = "fixed_spots"
 CONF_X = "x"
 CONF_Y = "y"
@@ -190,6 +191,21 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_TRACKED_SPOT_VALID): binary_sensor.binary_sensor_schema(),
             cv.Optional(CONF_TRACKED_SPOT_MATERIAL, default="default"): cv.string,
             cv.Optional(CONF_TRACKED_SPOT_TIMEOUT, default="60s"): cv.positive_time_period_milliseconds,
+            # Optional polygon exclusion zones (list of [[x, y], ...] in 0..100%) masked out of tracked region averages.
+            cv.Optional(CONF_TRACKED_SPOT_EXCLUDE_ZONES, default=[]): cv.All(
+                cv.ensure_list(
+                    cv.All(
+                        cv.ensure_list(
+                            cv.All(
+                                cv.ensure_list(cv.float_range(min=0.0, max=100.0)),
+                                cv.Length(min=2, max=2),
+                            )
+                        ),
+                        cv.Length(min=3, max=8),
+                    )
+                ),
+                cv.Length(max=4),
+            ),
             # Fixed-coordinate read-only spot temperature sensors sampled directly from the radiometric frame.
             cv.Optional(CONF_FIXED_SPOTS, default=[]): cv.All(
                 cv.ensure_list(
@@ -289,6 +305,9 @@ async def to_code(config):
         cg.add(var.set_tracked_spot_valid_sensor(bsens))
     cg.add(var.set_tracked_spot_default_material(config[CONF_TRACKED_SPOT_MATERIAL]))
     cg.add(var.set_tracked_spot_timeout_ms(config[CONF_TRACKED_SPOT_TIMEOUT]))
+    for poly in config[CONF_TRACKED_SPOT_EXCLUDE_ZONES]:
+        pairs = ", ".join(f"{{{x:.2f}f, {y:.2f}f}}" for x, y in poly)
+        cg.add(var.add_tracked_exclude_zone(cg.RawExpression(f"{{{pairs}}}")))
     for fs in config[CONF_FIXED_SPOTS]:
         fsens = await sensor.new_sensor(fs)
         cg.add(var.add_fixed_spot_sensor(fsens, fs[CONF_X], fs[CONF_Y], fs[CONF_MATERIAL]))

@@ -92,6 +92,72 @@ float spot_value(const float *in, uint16_t in_w, uint16_t in_h, const Options &o
   return top * (1 - ay) + bottom * ay;
 }
 
+bool point_in_poly(float x, float y, const ExcludePoly &p) {
+  if (p.count < 3)
+    return false;
+  bool inside = false;
+  for (uint8_t i = 0, j = p.count - 1; i < p.count; j = i++) {
+    const float xi = p.x[i], yi = p.y[i];
+    const float xj = p.x[j], yj = p.y[j];
+    if (((yi > y) != (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi))
+      inside = !inside;
+  }
+  return inside;
+}
+
+float region_value(const float *in, uint16_t in_w, uint16_t in_h, const Options &o, float x1, float y1, float x2,
+                   float y2, const ExcludePoly *excludes, uint8_t exclude_count) {
+  if (in == nullptr || in_w == 0 || in_h == 0)
+    return NAN;
+  float lx1 = clamp01(std::min(x1, x2));
+  float lx2 = clamp01(std::max(x1, x2));
+  float ly1 = clamp01(std::min(y1, y2));
+  float ly2 = clamp01(std::max(y1, y2));
+  if (lx2 <= lx1 || ly2 <= ly1)
+    return NAN;
+  // Map output-image box bounds to input pixel index bounds (accounting for mirroring).
+  const float ux1 = o.mirror_x ? (1.0f - lx2) : lx1;
+  const float ux2 = o.mirror_x ? (1.0f - lx1) : lx2;
+  const float uy1 = o.mirror_y ? (1.0f - ly2) : ly1;
+  const float uy2 = o.mirror_y ? (1.0f - ly1) : ly2;
+  const int ix0 = std::max(0, static_cast<int>(std::floor(ux1 * in_w)));
+  const int ix1 = std::min(static_cast<int>(in_w) - 1, static_cast<int>(std::ceil(ux2 * in_w)));
+  const int iy0 = std::max(0, static_cast<int>(std::floor(uy1 * in_h)));
+  const int iy1 = std::min(static_cast<int>(in_h) - 1, static_cast<int>(std::ceil(uy2 * in_h)));
+  double sum = 0.0;
+  uint32_t count = 0;
+  const float inv_w = 1.0f / static_cast<float>(in_w);
+  const float inv_h = 1.0f / static_cast<float>(in_h);
+  for (int iy = iy0; iy <= iy1; iy++) {
+    const float raw_fy = (static_cast<float>(iy) + 0.5f) * inv_h;
+    const float fy = o.mirror_y ? (1.0f - raw_fy) : raw_fy;
+    if (fy < ly1 || fy > ly2)
+      continue;
+    const float *row = in + static_cast<size_t>(iy) * in_w;
+    for (int ix = ix0; ix <= ix1; ix++) {
+      const float raw_fx = (static_cast<float>(ix) + 0.5f) * inv_w;
+      const float fx = o.mirror_x ? (1.0f - raw_fx) : raw_fx;
+      if (fx < lx1 || fx > lx2)
+        continue;
+      bool excluded = false;
+      for (uint8_t e = 0; e < exclude_count; e++) {
+        if (point_in_poly(fx, fy, excludes[e])) {
+          excluded = true;
+          break;
+        }
+      }
+      if (excluded)
+        continue;
+      const float v = row[ix];
+      if (!std::isfinite(v))
+        continue;
+      sum += static_cast<double>(v);
+      count++;
+    }
+  }
+  return count > 0 ? static_cast<float>(sum / static_cast<double>(count)) : NAN;
+}
+
 const Material MATERIALS[] = {
     {"default", "Default", 0.0f},
     {"tortoise_shell", "Tortoise shell", 0.96f},
